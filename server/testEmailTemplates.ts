@@ -46,6 +46,30 @@ test('default templates are seeded, updates are validated, and identifiers are a
   assert.throws(() => saveEmailTemplate('unknown', { subject: 'subject', text: '', html: '' }));
 });
 
+test('saving text selects plain delivery and regenerates escaped HTML while preserving variables', () => {
+  saveEmailTemplate('signSuccess', { subject: 'Test', text: 'Chào {{signerName}}\nA & B <test>', html: '<b>old</b>', format: 'text' } as any);
+  const saved = getEmailTemplates().find(t => t.templateId === 'signSuccess') as any;
+  assert.equal(saved.format, 'text');
+  assert.equal(saved.htmlBody, '<p>Chào {{signerName}}<br>A &amp; B &lt;test&gt;</p>');
+});
+
+test('saving HTML regenerates text including entities, links and paragraphs', () => {
+  saveEmailTemplate('signSuccess', { subject: 'Test', text: 'old', html: '<p>Chào <b>{{signerName}}</b> &amp; Bình</p><p><a href="https://example.test">Chi tiết</a></p>', format: 'html' } as any);
+  const saved = getEmailTemplates().find(t => t.templateId === 'signSuccess') as any;
+  assert.equal(saved.format, 'html');
+  assert.match(saved.textBody, /Chào {{signerName}} & Bình/);
+  assert.match(saved.textBody, /https:\/\/example.test/);
+  assert.ok(!saved.textBody.includes('<p>') && !saved.textBody.includes('old'));
+  assert.throws(() => saveEmailTemplate('signSuccess', { subject: 'Test', text: 'ok', html: 'ok', format: 'bad' } as any));
+});
+
+test('HTML headings preserve case-sensitive template variables in generated text', () => {
+  saveEmailTemplate('signSuccess', { subject: 'Test', text: '', html: '<h1>Chào {{signerName}}</h1><h2>{{fileName}}</h2>', format: 'html' });
+  const saved = getEmailTemplates().find(t => t.templateId === 'signSuccess')!;
+  assert.match(saved.textBody, /Chào {{signerName}}/);
+  assert.match(saved.textBody, /{{fileName}}/);
+});
+
 test.after(() => {
   db.close();
   for (const suffix of ['', '-wal', '-shm']) {

@@ -93,6 +93,7 @@ export interface SigningLog {
   signerUsername: string;
   signerDisplayName: string;
   signedAt: string;
+  signedAtUtc?: string;
   status: 'SUCCESS' | 'FAILED';
 }
 
@@ -141,4 +142,5 @@ export interface EmailTemplateRecord {
   textBody: string;
   htmlBody: string;
   updatedAt: string;
+  format?: 'text' | 'html';
 }

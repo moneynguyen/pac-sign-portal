@@ -24,7 +24,7 @@ export async function dispatchNotification(
   try {
     const template = getEmailTemplates().find((item) => item.templateId === event);
     if (!template) return { requested: true, sent: false, safeCode: 'TEMPLATE_UNAVAILABLE' };
-    const rendered = renderTemplate({ subject: template.subject, text: template.textBody, html: template.htmlBody }, variables);
+    const rendered = renderTemplate({ subject: template.subject, text: template.textBody, html: template.htmlBody, format: template.format }, variables);
     const attachments: Array<{ filename: string; content: Buffer; contentType: string }> = [];
     if (event === 'signSuccess' && policy.autoAttachSignedPdf && options.signedPdf) {
       if (options.signedPdf.length > MAX_MAIL_ATTACHMENT_BYTES) {

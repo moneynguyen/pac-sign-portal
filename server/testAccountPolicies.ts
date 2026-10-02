@@ -12,12 +12,14 @@ process.env.JWT_SECRET = 'test-account-policies-secret-for-isolated-sessions';
 const [{ db }, { adminRouter }, { authRouter }, { generateToken, requireAuth }] = await Promise.all([
   import('./src/db.js'), import('./src/routes/admin.js'), import('./src/routes/auth.js'), import('./src/middleware/auth.js'),
 ]);
+const { signerRouter } = await import('./src/routes/signer.js');
 const admin = db.prepare('SELECT * FROM users WHERE id=?').get('u-admin-01') as any;
 const app = express();
 app.use(express.json());
 app.use('/api/admin', adminRouter);
 app.use('/api/auth', authRouter);
-app.get('/api/protected', requireAuth, (_req, res) => { res.json({ ok: true }); });
+app.use('/api/signer', signerRouter);
+app.get('/api/protected', requireAuth, (req, res) => { res.json({ ok: true, roles: (req as any).user.roles }); });
 const server = app.listen(0);
 await new Promise<void>((resolve) => server.once('listening', resolve));
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
@@ -120,6 +122,109 @@ test('email test reports failure without SMTP configuration and validates empty 
   const missing = await request('/admin/mail/test', { recipient: 'recipient@example.test' });
   assert.equal(missing.status, 502);
   assert.equal((await missing.json() as { ok: boolean }).ok, false);
+});
+
+test('permanent deletion requires Admin, exact confirmation, and cannot target self', async () => {
+  const user = await create('delete-guards');
+  const entity = db.prepare('SELECT * FROM users WHERE id=?').get(user.id) as any;
+  const signerHeaders = { Authorization: `Bearer ${generateToken(entity)}`, 'Content-Type': 'application/json' };
+  assert.equal((await request(`/admin/users/${user.id}`, { confirmUsername: 'delete-guards' }, signerHeaders, 'DELETE')).status, 403);
+  assert.equal((await request(`/admin/users/${user.id}`, { confirmUsername: 'wrong' }, adminHeaders, 'DELETE')).status, 400);
+  assert.equal((await request(`/admin/users/${admin.id}`, { confirmUsername: admin.username }, adminHeaders, 'DELETE')).status, 400);
+  assert.equal((await request('/admin/users/nonexistent', { confirmUsername: 'nonexistent' }, adminHeaders, 'DELETE')).status, 404);
+  assert.ok(db.prepare('SELECT id FROM users WHERE id=?').get(user.id));
+});
+
+test('permanent deletion removes signing and MFA material, revokes old session, and retains history', async () => {
+  const user = await create('delete-material');
+  const entity = db.prepare('SELECT * FROM users WHERE id=?').get(user.id) as any;
+  const oldHeaders = { Authorization: `Bearer ${generateToken(entity)}` };
+  db.prepare('UPDATE users SET avatarUrl=?, hasCroppedAvatar=1 WHERE id=?').run('synthetic-image', user.id);
+  db.prepare(`INSERT INTO certificates (id,userId,subject,issuer,serial,validFrom,validTo,status,pfxFilePath,encryptedPfxPassword) VALUES (?,?,'fixture','fixture','01','2026-01-01','2027-01-01','invalid','encrypted-fixture','encrypted-password')`).run('delete-cert', user.id);
+  db.prepare('INSERT INTO mfa_challenges VALUES (?,?,?,0,?)').run('delete-challenge', user.id, Date.now()+1000, Date.now());
+  db.prepare('INSERT INTO mfa_enrollments VALUES (?,?,?,?)').run(user.id, 'encrypted-fixture', Date.now()+1000, Date.now());
+  db.prepare('INSERT INTO mfa_recovery_codes (userId,codeHash,createdAt) VALUES (?,?,?)').run(user.id, 'fixture-hash', new Date().toISOString());
+  db.prepare(`INSERT INTO signing_logs VALUES ('delete-history','original.pdf',?,'delete-material','Deleted Signer','01',?,'SUCCESS')`).run(user.id, new Date().toISOString());
+  const removed = await request(`/admin/users/${user.id}`, { confirmUsername: 'delete-material' }, adminHeaders, 'DELETE');
+  assert.equal(removed.status, 200, await removed.clone().text());
+  assert.equal(db.prepare('SELECT id FROM users WHERE id=?').get(user.id), undefined);
+  for (const table of ['certificates', 'mfa_challenges', 'mfa_enrollments', 'mfa_recovery_codes']) {
+    assert.equal((db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE userId=?`).get(user.id) as any).count, 0);
+  }
+  assert.ok(db.prepare("SELECT id FROM signing_logs WHERE id='delete-history'").get());
+  assert.ok(db.prepare("SELECT id FROM audit_logs WHERE action='DELETE_USER' AND targetUser='delete-material'").get());
+  assert.equal((await request('/protected', undefined, oldHeaders, 'GET')).status, 401);
+  assert.equal((await request('/auth/login', { username: 'delete-material', password: 'abc12345' })).status, 401);
+});
+
+test('deletion rolls back when writing its audit record fails', async () => {
+  const user = await create('delete-rollback');
+  db.prepare('INSERT INTO mfa_enrollments VALUES (?,?,?,?)').run(user.id, 'encrypted-fixture', Date.now()+1000, Date.now());
+  db.exec(`CREATE TEMP TRIGGER reject_delete_audit BEFORE INSERT ON audit_logs WHEN NEW.action='DELETE_USER' BEGIN SELECT RAISE(ABORT, 'synthetic audit failure'); END`);
+  try {
+    const response = await request(`/admin/users/${user.id}`, { confirmUsername: 'delete-rollback' }, adminHeaders, 'DELETE');
+    assert.equal(response.status, 500);
+    assert.ok(db.prepare('SELECT id FROM users WHERE id=?').get(user.id));
+    assert.ok(db.prepare('SELECT userId FROM mfa_enrollments WHERE userId=?').get(user.id));
+  } finally { db.exec('DROP TRIGGER reject_delete_audit'); }
+});
+
+test('Admin grants and revokes Signer for LDAP without enabling signing or changing Admin role/assets', async () => {
+  const user = await create('domain-role-user');
+  db.prepare("UPDATE users SET authSource='ldap', roles='[\"Admin\"]', mustChangePassword=0, avatarUrl='role-image', hasCroppedAvatar=1 WHERE id=?").run(user.id);
+  const entity = db.prepare('SELECT * FROM users WHERE id=?').get(user.id) as any;
+  const oldHeaders = { Authorization: `Bearer ${generateToken(entity)}` };
+  const granted = await request(`/admin/users/${user.id}/signer-role`, { enabled: true }, adminHeaders, 'PUT');
+  assert.equal(granted.status, 200, await granted.clone().text());
+  assert.deepEqual((await granted.json() as any).roles, ['Admin', 'Signer']);
+  let saved = db.prepare('SELECT * FROM users WHERE id=?').get(user.id) as any;
+  assert.equal(saved.signingEnabled, 0, 'Role does not auto-enable signing');
+  assert.equal(saved.avatarUrl, 'role-image');
+  assert.deepEqual((await (await request('/protected', undefined, oldHeaders, 'GET')).json() as any).roles, ['Admin', 'Signer'], 'Existing sessions see current roles');
+  assert.equal((await request(`/admin/users/${user.id}/enable-signing`, { desiredState: true })).status, 400, 'Role alone is insufficient without PFX');
+  db.prepare('UPDATE users SET signingEnabled=1 WHERE id=?').run(user.id);
+  assert.equal((await request(`/admin/users/${user.id}/signer-role`, { enabled: false }, adminHeaders, 'PUT')).status, 200);
+  saved = db.prepare('SELECT * FROM users WHERE id=?').get(user.id) as any;
+  assert.deepEqual(JSON.parse(saved.roles), ['Admin']);
+  assert.equal(saved.signingEnabled, 0);
+  assert.equal(saved.authSource, 'ldap');
+  assert.equal(saved.avatarUrl, 'role-image');
+  assert.deepEqual((await (await request('/protected', undefined, oldHeaders, 'GET')).json() as any).roles, ['Admin']);
+  assert.ok(db.prepare("SELECT id FROM audit_logs WHERE action='GRANT_SIGNER_ROLE' AND targetUser='domain-role-user'").get());
+  assert.ok(db.prepare("SELECT id FROM audit_logs WHERE action='REVOKE_SIGNER_ROLE' AND targetUser='domain-role-user'").get());
+});
+
+test('Signer role changes require Admin, boolean enabled, and an existing user', async () => {
+  const user = await create('role-guards');
+  db.prepare('UPDATE users SET mustChangePassword=0 WHERE id=?').run(user.id);
+  const entity = db.prepare('SELECT * FROM users WHERE id=?').get(user.id) as any;
+  const headers = { Authorization: `Bearer ${generateToken(entity)}`, 'Content-Type': 'application/json' };
+  assert.equal((await request(`/admin/users/${user.id}/signer-role`, { enabled: true }, headers, 'PUT')).status, 403);
+  assert.equal((await request(`/admin/users/${user.id}/signer-role`, { enabled: 'false' }, adminHeaders, 'PUT')).status, 400);
+  assert.equal((await request('/admin/users/missing/signer-role', { enabled: true }, adminHeaders, 'PUT')).status, 404);
+  assert.deepEqual(JSON.parse((db.prepare('SELECT roles FROM users WHERE id=?').get(user.id) as any).roles), ['Signer']);
+});
+
+test('log date filters use inclusive Vietnam dates before limit, reject invalid ranges and preserve owner scope', async () => {
+  const user = await create('date-filter-owner');
+  db.prepare('UPDATE users SET mustChangePassword=0 WHERE id=?').run(user.id);
+  const entity = db.prepare('SELECT * FROM users WHERE id=?').get(user.id) as any;
+  const ownerHeaders = { Authorization: `Bearer ${generateToken(entity)}` };
+  const insert = db.prepare('INSERT INTO signing_logs VALUES (?,?,?,?,?,?,?,?)');
+  for (const [id, time, owner] of [
+    ['date-before','2026-09-30T16:59:59.999Z',user.id], ['date-start','2026-09-30T17:00:00.000Z',user.id],
+    ['date-end','2026-10-01T16:59:59.999Z',user.id], ['date-after','2026-10-01T17:00:00.000Z',user.id],
+    ['date-other','2026-10-01T10:00:00.000Z',admin.id],
+  ]) insert.run(id,'date.pdf',owner,'fixture','Fixture','01',time,'SUCCESS');
+  for (let i=0;i<205;i++) insert.run(`date-new-${i}`,'new.pdf',admin.id,'fixture','Fixture','01','2026-10-02T00:00:00.000Z','SUCCESS');
+  const path = '/signer/signing-logs?fromDate=2026-10-01&toDate=2026-10-01';
+  const all = await request(path, undefined, adminHeaders, 'GET');
+  assert.equal(all.status,200);
+  assert.deepEqual((await all.json() as any[]).map(l=>l.id).sort(), ['date-end','date-other','date-start']);
+  const own = await request(path, undefined, ownerHeaders, 'GET');
+  assert.deepEqual((await own.json() as any[]).map(l=>l.id).sort(), ['date-end','date-start']);
+  for (const query of ['fromDate=2026-02-30','fromDate=2026-10-02&toDate=2026-10-01','toDate=invalid'])
+    assert.equal((await request(`/signer/signing-logs?${query}`, undefined, adminHeaders, 'GET')).status,400);
 });
 
 test.after(async () => {

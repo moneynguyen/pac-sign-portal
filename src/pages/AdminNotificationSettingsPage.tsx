@@ -2,6 +2,15 @@ import { useEffect, useState } from 'react';
 import { Bell, FileText, Save } from 'lucide-react';
 import { apiPortalService } from '../services/apiPortalService';
 import type { EmailTemplateRecord, NotificationPolicy } from '../types/portal';
+import { EmailBodyEditor } from '../components/admin/EmailBodyEditor';
+import { Modal } from '../components/common/Modal';
+import { FeedbackModal } from '../components/common/FeedbackModal';
+
+type TemplatePayload = { subject: string; text: string; html: string; format: 'text' | 'html' };
+function plainHtml(text: string): string {
+  const escaped = text.replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]!);
+  return `<p>${escaped.replace(/\r\n?|\n/g, '<br>')}</p>`;
+}
 
 const defaultPolicy: NotificationPolicy = {
   recipients: [],
@@ -32,13 +41,18 @@ export function AdminNotificationSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
+  const [editorFormats, setEditorFormats] = useState<Record<string, 'text' | 'html'>>({});
+  const [savedTextBodies, setSavedTextBodies] = useState<Record<string, string>>({});
+  const [overwrite, setOverwrite] = useState<{ templateId: string; payload: TemplatePayload; done: boolean } | null>(null);
   const activeTemplate = templates.find((template) => template.templateId === selectedTemplate);
+  const editorFormat = editorFormats[selectedTemplate] ?? activeTemplate?.format ?? 'html';
 
   useEffect(() => {
     apiPortalService.getNotificationSettings()
       .then(({ policy: loadedPolicy, templates: loadedTemplates }) => {
         setPolicy(loadedPolicy);
         setTemplates(loadedTemplates);
+        setSavedTextBodies(Object.fromEntries(loadedTemplates.map(template => [template.templateId, template.textBody])));
       })
       .catch((error: unknown) => setNotice({ ok: false, text: error instanceof Error ? error.message : 'Không thể tải thiết lập.' }))
       .finally(() => setLoading(false));
@@ -54,7 +68,6 @@ export function AdminNotificationSettingsPage() {
         recipients: [...new Set(policy.recipients.map((email) => email.trim()).filter(Boolean))],
       });
       setPolicy(result.policy);
-      setTemplates(result.templates);
       setNotice({ ok: true, text: 'Đã lưu các tùy chọn thông báo.' });
     } catch (error) {
       setNotice({ ok: false, text: error instanceof Error ? error.message : 'Không thể lưu thiết lập.' });
@@ -63,24 +76,31 @@ export function AdminNotificationSettingsPage() {
     }
   };
 
-  const saveTemplate = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!activeTemplate) return;
+  const persistTemplate = async (templateId: string, payload: TemplatePayload, confirmed = false) => {
+    if (savingTemplate) return;
     setSavingTemplate(true);
     setNotice(null);
     try {
-      const updated = await apiPortalService.saveEmailTemplate(activeTemplate.templateId, {
-        subject: activeTemplate.subject,
-        text: activeTemplate.textBody,
-        html: activeTemplate.htmlBody,
-      });
+      const updated = await apiPortalService.saveEmailTemplate(templateId, payload);
       setTemplates((current) => current.map((item) => item.templateId === updated.templateId ? updated : item));
-      setNotice({ ok: true, text: 'Đã lưu mẫu email. Các biến được kiểm tra trước khi áp dụng.' });
+      setSavedTextBodies(current => ({ ...current, [updated.templateId]: updated.textBody }));
+      if (confirmed) setOverwrite(current => current ? { ...current, done: true } : null);
+      else setNotice({ ok: true, text: `Đã lưu mẫu email dạng ${payload.format === 'text' ? 'văn bản thuần' : 'HTML'} và đồng bộ nội dung hai tab.` });
     } catch (error) {
       setNotice({ ok: false, text: error instanceof Error ? error.message : 'Mẫu email không hợp lệ.' });
     } finally {
       setSavingTemplate(false);
     }
+  };
+
+  const saveTemplate = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!activeTemplate || savingTemplate) return;
+    const payload: TemplatePayload = { subject: activeTemplate.subject, text: activeTemplate.textBody, html: activeTemplate.htmlBody, format: editorFormat };
+    if (editorFormat === 'text' && activeTemplate.htmlBody && activeTemplate.htmlBody !== plainHtml(activeTemplate.textBody)
+      && activeTemplate.htmlBody !== plainHtml(savedTextBodies[activeTemplate.templateId] ?? activeTemplate.textBody)) {
+      setOverwrite({ templateId: activeTemplate.templateId, payload, done: false });
+    } else void persistTemplate(activeTemplate.templateId, payload);
   };
 
   const cardStyle: React.CSSProperties = { background: '#fff', border: '1px solid var(--color-border)', borderRadius: 12, padding: 22, marginTop: 16 };
@@ -96,7 +116,14 @@ export function AdminNotificationSettingsPage() {
         </div>
       </header>
 
-      {notice && <div role="status" aria-live="polite" style={{ marginTop: 16, padding: 12, borderRadius: 8, background: notice.ok ? '#E8F5EF' : '#FFF1F0', color: notice.ok ? '#155E45' : '#9F2D25' }}>{notice.text}</div>}
+      <FeedbackModal type={notice?.ok ? 'success' : 'error'} message={notice?.text || null} onClose={() => setNotice(null)} />
+      <Modal isOpen={Boolean(overwrite)} title="Thay thế nội dung HTML" onClose={() => { if (!savingTemplate) setOverwrite(null); }}>
+        {overwrite && (overwrite.done ? <p role="status">Đã lưu dạng văn bản thuần và cập nhật bản HTML. Nhấn X để đóng.</p> : <>
+          <p>Lưu văn bản thuần sẽ thay bản HTML hiện tại bằng HTML đơn giản. Các định dạng riêng như màu, bảng, logo sẽ mất. Nội dung ở tab văn bản sẽ được dùng để gửi email.</p>
+          <p style={{ marginTop:12 }}>Nhấn X để giữ nguyên và quay lại chỉnh sửa, hoặc xác nhận để lưu.</p>
+          <button type="button" className="btn btn-primary" disabled={savingTemplate} style={{ marginTop:16 }} onClick={() => void persistTemplate(overwrite.templateId, overwrite.payload, true)}>{savingTemplate ? 'Đang lưu…' : 'Xác nhận thay thế và lưu'}</button>
+        </>)}
+      </Modal>
 
       <form onSubmit={savePolicy} style={cardStyle}>
         <h2 style={{ margin: '0 0 14px', fontSize: 18 }}>Sự kiện và người nhận</h2>
@@ -143,20 +170,19 @@ export function AdminNotificationSettingsPage() {
       <form onSubmit={saveTemplate} style={cardStyle}>
         <h2 style={{ margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: 8, fontSize: 18 }}><FileText size={18} aria-hidden="true" /> Mẫu email</h2>
         <label style={labelStyle}>Chọn mẫu
-          <select value={selectedTemplate} onChange={(event) => setSelectedTemplate(event.target.value)} style={inputStyle}>
+          <select value={selectedTemplate} disabled={loading || savingTemplate} onChange={(event) => setSelectedTemplate(event.target.value)} style={inputStyle}>
             {templates.map((template) => <option key={template.templateId} value={template.templateId}>{template.name}</option>)}
           </select>
         </label>
         {activeTemplate && <div style={{ display: 'grid', gap: 12, marginTop: 14 }}>
           <label style={labelStyle}>Tiêu đề
-            <input value={activeTemplate.subject} onChange={(event) => setTemplates((current) => current.map((template) => template.templateId === selectedTemplate ? { ...template, subject: event.target.value } : template))} style={inputStyle} />
+            <input value={activeTemplate.subject} disabled={savingTemplate} onChange={(event) => setTemplates((current) => current.map((template) => template.templateId === selectedTemplate ? { ...template, subject: event.target.value } : template))} style={inputStyle} />
           </label>
-          <label style={labelStyle}>Nội dung văn bản
-            <textarea rows={4} value={activeTemplate.textBody} onChange={(event) => setTemplates((current) => current.map((template) => template.templateId === selectedTemplate ? { ...template, textBody: event.target.value } : template))} style={{ ...inputStyle, resize: 'vertical' }} />
-          </label>
-          <label style={labelStyle}>Nội dung HTML
-            <textarea rows={5} value={activeTemplate.htmlBody} onChange={(event) => setTemplates((current) => current.map((template) => template.templateId === selectedTemplate ? { ...template, htmlBody: event.target.value } : template))} style={{ ...inputStyle, resize: 'vertical', fontFamily: 'monospace' }} />
-          </label>
+          <p className="filter-hint" style={{ margin:0 }}>Dạng đã lưu: {activeTemplate.format === 'text' ? 'Văn bản thuần' : 'HTML'}.</p>
+          <EmailBodyEditor format={editorFormat} text={activeTemplate.textBody} html={activeTemplate.htmlBody} disabled={savingTemplate}
+            onFormatChange={format => setEditorFormats(current => ({ ...current, [selectedTemplate]: format }))}
+            onTextChange={textBody => setTemplates(current => current.map(template => template.templateId === selectedTemplate ? { ...template, textBody } : template))}
+            onHtmlChange={htmlBody => setTemplates(current => current.map(template => template.templateId === selectedTemplate ? { ...template, htmlBody } : template))} />
           <p style={{ margin: 0, color: 'var(--color-text-muted)', fontSize: 12 }}>Biến cho phép: {'{{signerName}}'}, {'{{fileName}}'}, {'{{signedAt}}'}, {'{{recipientName}}'}. HTML hoạt động chủ động như script và event handler sẽ bị từ chối.</p>
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button className="btn btn-secondary" type="submit" disabled={loading || savingTemplate}><Save size={16} aria-hidden="true" /> {savingTemplate ? 'Đang lưu…' : 'Lưu mẫu email'}</button>

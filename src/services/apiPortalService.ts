@@ -111,7 +111,7 @@ export const apiPortalService = {
     if (!response.ok) throw new Error(data.error || 'Không thể lưu tùy chọn thông báo.');
     return data;
   },
-  async saveEmailTemplate(templateId: string, template: { subject: string; text: string; html: string }): Promise<EmailTemplateRecord> {
+  async saveEmailTemplate(templateId: string, template: { subject: string; text: string; html: string; format?: 'text' | 'html' }): Promise<EmailTemplateRecord> {
     const response = await fetch(`${API_BASE_URL}/admin/email-templates/${encodeURIComponent(templateId)}`, {
       method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(template),
     });
@@ -211,6 +211,24 @@ export const apiPortalService = {
     const resData = await res.json();
     if (!res.ok) throw new Error(resData.error || 'Tạo người dùng thất bại.');
     return resData;
+  },
+
+  async deleteUser(userId: string, confirmUsername: string): Promise<void> {
+    const response = await fetch(`${API_BASE_URL}/admin/users/${encodeURIComponent(userId)}`, {
+      method: 'DELETE', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmUsername }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Không thể xóa tài khoản.');
+  },
+
+  async setSignerRole(userId: string, enabled: boolean): Promise<void> {
+    const response = await fetch(`${API_BASE_URL}/admin/users/${encodeURIComponent(userId)}/signer-role`, {
+      method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Không thể cập nhật vai trò Người ký.');
   },
 
   async toggleLockUser(userId: string): Promise<boolean> {
@@ -339,8 +357,11 @@ export const apiPortalService = {
     return data;
   },
 
-  async getSigningLogs(): Promise<SigningLog[]> {
-    const res = await fetch(`${API_BASE_URL}/signer/signing-logs`, {
+  async getSigningLogs(dates: { fromDate?: string; toDate?: string } = {}): Promise<SigningLog[]> {
+    const query = new URLSearchParams();
+    if (dates.fromDate) query.set('fromDate', dates.fromDate);
+    if (dates.toDate) query.set('toDate', dates.toDate);
+    const res = await fetch(`${API_BASE_URL}/signer/signing-logs${query.size ? `?${query}` : ''}`, {
       credentials: 'include',
     });
     const data = await res.json();

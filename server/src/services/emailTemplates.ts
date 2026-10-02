@@ -1,7 +1,10 @@
+import { convert } from 'html-to-text';
+
 export interface EmailTemplateSource {
   subject: string;
   text: string;
   html: string;
+  format?: 'text' | 'html';
 }
 
 export interface EmailTemplateVariables {
@@ -14,6 +17,10 @@ export interface EmailTemplateVariables {
 export interface RenderedEmailTemplate extends EmailTemplateSource {}
 
 const ALLOWED_VARIABLES = new Set(['signerName', 'fileName', 'signedAt', 'recipientName']);
+const templateColumns = db.pragma('table_info(email_templates)') as Array<{ name: string }>;
+if (!templateColumns.some(column => column.name === 'format')) {
+  db.exec("ALTER TABLE email_templates ADD COLUMN format TEXT NOT NULL DEFAULT 'html' CHECK (format IN ('text','html'))");
+}
 const TOKEN_PATTERN = /{{\s*([^{}]+?)\s*}}/g;
 const defaultTemplates = [
   {
@@ -69,6 +76,7 @@ export interface EmailTemplateRecord {
   textBody: string;
   htmlBody: string;
   updatedAt: string;
+  format: 'text' | 'html';
 }
 
 function escapeHtml(value: string): string {
@@ -104,23 +112,36 @@ export function renderTemplate(source: EmailTemplateSource, variables: EmailTemp
   return {
     subject,
     text: substitute(source.text, variables, false),
-    html: substitute(source.html, variables, true),
+    html: source.format === 'text' ? '' : substitute(source.html, variables, true),
   };
 }
 export function getEmailTemplates(): EmailTemplateRecord[] {
-  return db.prepare('SELECT templateId, name, subject, textBody, htmlBody, updatedAt FROM email_templates ORDER BY templateId')
+  return db.prepare('SELECT templateId, name, subject, textBody, htmlBody, updatedAt, format FROM email_templates ORDER BY templateId')
     .all() as EmailTemplateRecord[];
 }
 
 export function saveEmailTemplate(templateId: string, source: EmailTemplateSource): void {
   const template = getEmailTemplates().find((item) => item.templateId === templateId);
   if (!template) throw new Error('Email template was not found.');
+  if (source.format !== undefined && source.format !== 'text' && source.format !== 'html') throw new Error('Email format is invalid.');
+  const format = source.format ?? 'html';
+  if (source.format === 'text') {
+    if (typeof source.text !== 'string' || source.text.length > 100_000) throw new Error('Email template content is invalid.');
+    source = { ...source, html: `<p>${escapeHtml(source.text).replace(/\r\n?|\n/g, '<br>')}</p>` };
+  } else if (source.format === 'html') {
+    if (typeof source.html !== 'string' || source.html.length > 100_000) throw new Error('Email template content is invalid.');
+    validateHtmlTemplate(source.html);
+    source = { ...source, text: convert(source.html, { wordwrap: false, selectors: [
+      { selector: 'img', format: 'skip' },
+      ...['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map(selector => ({ selector, options: { uppercase: false } })),
+    ] }) };
+  }
   renderTemplate(source, {
     signerName: 'Nguyen Van A', fileName: 'document.pdf',
     signedAt: '01/10/2026 12:00', recipientName: 'Nguoi nhan',
   });
-  db.prepare(`UPDATE email_templates SET subject = ?, textBody = ?, htmlBody = ?, updatedAt = ? WHERE templateId = ?`)
-    .run(source.subject, source.text, source.html, new Date().toISOString(), templateId);
+  db.prepare(`UPDATE email_templates SET subject = ?, textBody = ?, htmlBody = ?, updatedAt = ?, format = ? WHERE templateId = ?`)
+    .run(source.subject, source.text, source.html, new Date().toISOString(), format, templateId);
 }
 import { db } from '../db.js';
 

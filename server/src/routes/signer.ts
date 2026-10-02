@@ -5,6 +5,7 @@ import { db, getCurrentCertificateForUser, logAudit } from '../db.js';
 import { requireAuth, requireSigner, type AuthenticatedRequest } from '../middleware/auth.js';
 import { runSigningWorker, SigningWorkerError, type SignatureTemplate } from '../services/signingWorkerClient.js';
 import { placementToPdfRect } from '../services/pdfPlacement.js';
+import { decodeUploadFileName } from '../services/uploadFileName.js';
 import { dispatchNotification } from '../services/notificationService.js';
 import { deliverSignedPdf } from '../services/signedDocumentDelivery.js';
 import { decryptSecret } from '../services/secretStore.js';
@@ -57,7 +58,7 @@ setInterval(() => {
       tempDownloadCache.delete(token);
     }
   }
-}, 5 * 60 * 1000);
+}, 5 * 60 * 1000).unref();
 
 // Sign PDF API
 signerRouter.post('/sign-pdf', requireSigner, upload.single('pdfFile'), async (req: AuthenticatedRequest, res) => {
@@ -69,6 +70,7 @@ signerRouter.post('/sign-pdf', requireSigner, upload.single('pdfFile'), async (r
     res.status(400).json({ error: 'Tệp tải lên không phải là PDF hợp lệ.' });
     return;
   }
+  req.file.originalname = decodeUploadFileName(req.file.originalname);
 
   let placement: any;
   try {
@@ -240,11 +242,29 @@ signerRouter.get('/download/:token', requireAuth, (req: AuthenticatedRequest, re
 signerRouter.get('/signing-logs', requireAuth, (req: AuthenticatedRequest, res) => {
   const isSignerOnly = !req.user?.roles.includes('Admin');
   let logs: SigningLogEntity[];
-
-  if (isSignerOnly && req.user) {
-    logs = db.prepare('SELECT * FROM signing_logs WHERE signerId = ? ORDER BY signedAtUtc DESC').all(req.user.userId) as SigningLogEntity[];
-  } else {
-    logs = db.prepare('SELECT * FROM signing_logs ORDER BY signedAtUtc DESC LIMIT 200').all() as SigningLogEntity[];
+  const from = req.query.fromDate;
+  const to = req.query.toDate;
+  const parseDay = (value: unknown): string | null => {
+    if (value === undefined || value === '') return null;
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Ngày lọc không hợp lệ.');
+    const date = new Date(`${value}T00:00:00.000Z`);
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0,10) !== value) throw new Error('Ngày lọc không hợp lệ.');
+    return value;
+  };
+  try {
+    const fromDay = parseDay(from);
+    const toDay = parseDay(to);
+    if (fromDay && toDay && fromDay > toDay) throw new Error('Từ ngày phải trước hoặc bằng Đến ngày.');
+    const conditions: string[] = [];
+    const values: string[] = [];
+    if (isSignerOnly && req.user) { conditions.push('signerId = ?'); values.push(req.user.userId); }
+    if (fromDay) { conditions.push('signedAtUtc >= ?'); values.push(new Date(`${fromDay}T00:00:00+07:00`).toISOString()); }
+    if (toDay) { conditions.push('signedAtUtc < ?'); values.push(new Date(new Date(`${toDay}T00:00:00+07:00`).getTime()+86_400_000).toISOString()); }
+    const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+    logs = db.prepare(`SELECT * FROM signing_logs${where} ORDER BY signedAtUtc DESC${isSignerOnly ? '' : ' LIMIT 200'}`).all(...values) as SigningLogEntity[];
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Ngày lọc không hợp lệ.' });
+    return;
   }
 
   const formatted = logs.map((l) => ({
@@ -255,6 +275,7 @@ signerRouter.get('/signing-logs', requireAuth, (req: AuthenticatedRequest, res) 
     signerDisplayName: l.signerDisplayName,
     serialNumber: l.serialNumber,
     signedAt: new Date(l.signedAtUtc).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }),
+    signedAtUtc: l.signedAtUtc,
     status: l.status,
   }));
 

@@ -9,6 +9,7 @@ const port = 5188;
 const baseUrl = `http://127.0.0.1:${port}/api`;
 const testDbPath = path.join(process.cwd(), 'data', 'test-signing-e2e.sqlite');
 const testPfxPassword = 'synthetic-e2e-password';
+const vietnameseFileName = 'Bản khai đăng ký tên định danh PAC.pdf';
 const testCertificateSerial = '340000003CB79657B4C881DE5800000000003C';
 const testSignatureImage = 'iVBORw0KGgoAAAANSUhEUgAAAHgAAABaCAYAAABzAJLvAAABxklEQVR4nO3a0W3DIBQFULvqCIzTSTpgJ+k42aFVpFa10jgBDObZOuerHzUQLs9gJ9MEAAAAAAAAAAAAAAAAAHtL729f9/5mH3PPxtcCvXx8du2XPy9TJ6r1xAE/C1f4Bw5YeCcN+BrsvXCv++29PTfiQkg/Y4o4tlrzXoep6AeuFHx8wyo4t2ojT1R6ULFHr+a5R7itr+klFYYXeZE2r+BIQdVIFZW5ds4Y7dGY5hHhjl4c6cGE/I7jWZCjF/Pt+NbGUzzIFuGMPNCkwr6jBZ2zOJc2B1P7Afeu4lQ4MSXX57ZRK3dbqA64V8XtFXLaGG5OOzXtbe0rp7/qldvig+wRcGoUbm6bW9rNabu0j+GPND37SJ33+lZBtw51aY54++x1dxixBaz12TPUpeyT496HiB63z8vAg1Du49ft/2+VVcG9HwVaVduocJe2vAjpMcane/DIiWlxwr0Efw3ae3yhXi3Whhwt3Eh3lNfpwCJMYMm+O2JMwyehtoqjh3v6H921dBumcA8ccM33yb/Xqdz/wt7KSh43BHugCi4l3IMGnBOccE/6mCTYE1TwWpDCPamIP3YDAAAAAAAAAAAAAAAAAJjC+QaLsko08onU2wAAAABJRU5ErkJggg==';
 
@@ -238,7 +239,7 @@ try {
   if (fakePdfResponse.status !== 400) throw new Error(`Fake PDF magic bytes must return 400; received ${fakePdfResponse.status}.`);
 
   const pdfForm = new FormData();
-  pdfForm.append('pdfFile', new Blob([inputPdf], { type: 'application/pdf' }), 'weekly-report.pdf');
+  pdfForm.append('pdfFile', new Blob([inputPdf], { type: 'application/pdf' }), vietnameseFileName);
   pdfForm.append('placement', JSON.stringify({ pageIndex: 0, x: 100, y: 100, width: 144, height: 108 }));
   pdfForm.append('template', 'O2');
   const signResponse = await fetch(`${baseUrl}/signer/sign-pdf`, {
@@ -246,10 +247,11 @@ try {
     headers: session(signerToken),
     body: pdfForm,
   });
-  const signResult = await signResponse.json() as { downloadToken?: string; isRealCryptoSigned?: boolean; error?: string };
+  const signResult = await signResponse.json() as { downloadToken?: string; fileName?: string; isRealCryptoSigned?: boolean; error?: string };
   if (!signResponse.ok || !signResult.downloadToken || signResult.isRealCryptoSigned !== true) {
     throw new Error(`Signing failed: ${JSON.stringify(signResult)}`);
   }
+  if (signResult.fileName !== vietnameseFileName) throw new Error(`Vietnamese upload filename was corrupted: ${signResult.fileName}`);
 
   const downloadPath = `/signer/download/${signResult.downloadToken}`;
   if ((await fetch(`${baseUrl}${downloadPath}`)).status !== 401) throw new Error('Download without JWT must return 401.');
@@ -286,7 +288,7 @@ try {
 
   const logsResponse = await fetch(`${baseUrl}/signer/signing-logs`, { headers: session(signerToken) });
   const logs = await logsResponse.json() as Array<{ fileName: string; serialNumber: string }>;
-  if (logs.length !== 2 || logs.some((log) => log.fileName !== 'weekly-report.pdf' || log.serialNumber !== testCertificateSerial)) {
+  if (logs.length !== 2 || !logs.some((log) => log.fileName === vietnameseFileName) || !logs.some((log) => log.fileName === 'weekly-report.pdf') || logs.some((log) => log.serialNumber !== testCertificateSerial)) {
     throw new Error(`Signing log does not contain the actual leaf serial: ${JSON.stringify(logs)}`);
   }
 

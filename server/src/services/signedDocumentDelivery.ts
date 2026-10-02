@@ -59,7 +59,7 @@ export async function deliverSignedPdf(
   const safeName = safeFileName(request.fileName);
   let rendered;
   try {
-    rendered = renderTemplate({ subject: template.subject, text: template.textBody, html: template.htmlBody }, {
+    rendered = renderTemplate({ subject: template.subject, text: template.textBody, html: template.htmlBody, format: template.format }, {
       signerName: request.signerName,
       fileName: safeName,
       signedAt: request.signedAt,

@@ -15,6 +15,22 @@ export interface PageDimensions {
   height: number; // PDF user space points
 }
 
+export function moveSignature(placement: SignaturePlacement, dx: number, dy: number, pageDims: PageDimensions): SignaturePlacement {
+  return clampPlacement({ ...placement, x: placement.x + dx, y: placement.y + dy }, pageDims);
+}
+
+export function placeSignatureAtPoint(placement: SignaturePlacement, point: { x: number; y: number }, pageDims: PageDimensions): SignaturePlacement {
+  return clampPlacement({ ...placement, x: point.x - placement.width / 2, y: point.y - placement.height / 2 }, pageDims);
+}
+
+export function fitPageScale(availableWidth: number, pageWidth: number): number {
+  return Math.max(0.1, Math.min(1, availableWidth / pageWidth));
+}
+
+export function placementPageReady(placement: SignaturePlacement, dimensionsPageIndex: number, viewedPageIndex: number): boolean {
+  return dimensionsPageIndex >= 0 && placement.pageIndex === dimensionsPageIndex && placement.pageIndex === viewedPageIndex;
+}
+
 /**
  * Creates default 4:3 placement centered on a given page
  */

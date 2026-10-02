@@ -68,7 +68,7 @@ function authenticate(req: AuthenticatedRequest, res: Response, next: NextFuncti
       return;
     }
 
-    req.user = claims;
+    req.user = { ...claims, roles: JSON.parse(dbUser.roles || '[]') };
     next();
   } catch {
     res.status(401).json({ error: 'Phiên làm việc hết hạn hoặc token không hợp lệ.' });

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Brand } from '../components/common/Brand';
 import type { UserProfile } from '../types/portal';
 import { apiPortalService } from '../services/apiPortalService';
 import { Alert } from '../components/common/Alert';
@@ -84,27 +85,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onNavigate
   };
 
   return (
-    <div style={{ minHeight: 'calc(100vh - 120px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>
-      <div className="card" style={{ width: '100%', maxWidth: '440px', padding: '32px' }}>
+    <div className="login-shell" style={{ minHeight: 'calc(100vh - 120px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>
+      <div className="card login-card" style={{ width: '100%', maxWidth: '440px', padding: '32px' }}>
         <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-          <div
-            style={{
-              width: '56px',
-              height: '56px',
-              borderRadius: '14px',
-              background: 'var(--color-primary)',
-              color: '#FFFFFF',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 700,
-              fontSize: '24px',
-              marginBottom: '12px',
-              boxShadow: 'var(--shadow-md)',
-            }}
-          >
-            PAC
-          </div>
+          <Brand />
           <h2 style={{ fontSize: '22px', color: 'var(--color-primary)' }}>Đăng nhập Người dùng</h2>
           <p style={{ color: 'var(--color-text-muted)', fontSize: '13px', marginTop: '4px' }}>
             Đăng nhập bằng tài khoản Local hoặc tài khoản AD đã đồng bộ

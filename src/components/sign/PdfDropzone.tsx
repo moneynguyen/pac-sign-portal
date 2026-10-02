@@ -111,93 +111,18 @@ export const PdfDropzone: React.FC<PdfDropzoneProps> = ({ onFileSelected }) => {
   };
 
   return (
-    <div style={{ maxWidth: '720px', margin: '32px auto' }}>
+    <div className="pdf-upload">
       {errorMessage && <Alert type="error" title="Lỗi chọn tệp" message={errorMessage} />}
-
-      <div
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        style={{
-          border: `2px dashed ${isDragging ? 'var(--color-primary)' : 'var(--color-border-strong)'}`,
-          borderRadius: 'var(--radius-lg)',
-          padding: '48px 32px',
-          textAlign: 'center',
-          backgroundColor: isDragging ? 'var(--color-primary-light)' : '#FFFFFF',
-          transition: 'all var(--transition-fast)',
-          cursor: 'pointer',
-          boxShadow: 'var(--shadow-sm)',
-        }}
-        onClick={() => document.getElementById('pdf-file-input')?.click()}
-      >
-        <input
-          id="pdf-file-input"
-          type="file"
-          accept=".pdf,application/pdf"
-          style={{ display: 'none' }}
-          onChange={handleFileInputChange}
-        />
-
-        <div
-          style={{
-            width: '64px',
-            height: '64px',
-            borderRadius: '50%',
-            background: 'var(--color-primary-light)',
-            color: 'var(--color-primary)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            marginBottom: '16px',
-          }}
-        >
-          <UploadCloud size={32} />
-        </div>
-
-        <h3 style={{ fontSize: '18px', color: 'var(--color-text-main)', marginBottom: '8px' }}>
-          Tải tài liệu PDF cần ký
-        </h3>
-        <p style={{ color: 'var(--color-text-muted)', fontSize: '14px', marginBottom: '20px' }}>
-          Kéo thả tệp PDF vào đây hoặc bấm để chọn tệp từ máy tính cá nhân
-        </p>
-
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              fontSize: '12px',
-              color: 'var(--color-text-light)',
-              background: '#F8FAFC',
-              padding: '6px 12px',
-              borderRadius: 'var(--radius-full)',
-              border: '1px solid var(--color-border)',
-            }}
-          >
-            <FileText size={14} />
-            <span>Hỗ trợ tệp PDF tối đa 20 MB / 100 trang. Xử lý cục bộ tại trình duyệt client.</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleLoadSamplePdf();
-            }}
-            className="btn btn-outline-primary btn-sm"
-            style={{ marginTop: '8px' }}
-          >
-            <Sparkles size={14} /> Nạp thử file PDF mẫu: "Weekly report week 27, 2026 - All Sales [2].pdf"
-          </button>
-        </div>
+      <div className={`pdf-upload-zone${isDragging ? ' dragging' : ''}`} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}>
+        <input id="pdf-file-input" type="file" accept=".pdf,application/pdf" hidden disabled={isLoading} onChange={handleFileInputChange} />
+        <div className="upload-icon"><UploadCloud size={32} /></div>
+        <h2>Tải tài liệu PDF</h2>
+        <p>Kéo thả tệp vào đây hoặc chọn từ thiết bị của bạn.</p>
+        <button type="button" className="btn btn-primary btn-lg" disabled={isLoading} onClick={() => document.getElementById('pdf-file-input')?.click()}><FileText size={18} />{isLoading ? 'Đang đọc PDF…' : 'Chọn file PDF'}</button>
+        <small>Hỗ trợ PDF tối đa 20 MB / 100 trang.</small>
       </div>
-
-      {isLoading && (
-        <div style={{ textAlign: 'center', marginTop: '16px', color: 'var(--color-primary)' }}>
-          Đang phân tích tệp PDF...
-        </div>
-      )}
+      <button type="button" className="btn btn-outline-primary sample-pdf-button" disabled={isLoading} onClick={handleLoadSamplePdf}><Sparkles size={16} />Thử bằng tài liệu PDF mẫu</button>
+      {isLoading && <p role="status" style={{ textAlign: 'center', marginTop: 16 }}>Đang phân tích tài liệu…</p>}
     </div>
   );
 };

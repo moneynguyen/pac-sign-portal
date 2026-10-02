@@ -64,6 +64,19 @@ test('rejects oversized attachments and preserves a safe failure on SMTP errors'
   assert.equal(JSON.stringify(failed).includes('synthetic SMTP secret'), false);
 });
 
+test('delivery obeys saved text/HTML format and never sends stale alternate body', async () => {
+  const { saveEmailTemplate } = await import('./src/services/emailTemplates.js');
+  const request = { pdfBytes, fileName: 'agreement.pdf', signerName: 'An', signedAt: 'now', actor: 'a', recipients: ['one@example.test'] };
+  saveEmailTemplate('signedDocumentDelivery', { subject: 'Test', text: 'Text {{signerName}}', html: '<b>stale</b>', format: 'text' } as any);
+  await delivery.deliverSignedPdf(request, fakeSender);
+  assert.equal(sent.at(-1)?.text, 'Text An');
+  assert.equal('html' in sent.at(-1)!, false);
+  saveEmailTemplate('signedDocumentDelivery', { subject: 'Test', text: 'stale', html: '<p>HTML {{signerName}}</p>', format: 'html' } as any);
+  await delivery.deliverSignedPdf(request, fakeSender);
+  assert.equal(sent.at(-1)?.html, '<p>HTML An</p>');
+  assert.equal(sent.at(-1)?.text, 'HTML An');
+});
+
 test.after(() => {
   db.close();
   for (const suffix of ['', '-wal', '-shm']) {

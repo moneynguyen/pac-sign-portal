@@ -36,7 +36,7 @@ export const SignatureOverlay: React.FC<SignatureOverlayProps> = ({
   const widthPx = placement.width * scale;
   const heightPx = placement.height * scale; // 4:3 ratio
 
-  const handleMouseDownDrag = (e: React.MouseEvent) => {
+  const handleMouseDownDrag = (e: React.PointerEvent) => {
     e.stopPropagation();
     e.preventDefault();
     setIsDragging(true);
@@ -47,7 +47,7 @@ export const SignatureOverlay: React.FC<SignatureOverlayProps> = ({
     };
   };
 
-  const handleMouseDownResize = (e: React.MouseEvent) => {
+  const handleMouseDownResize = (e: React.PointerEvent) => {
     e.stopPropagation();
     e.preventDefault();
     setIsResizing(true);
@@ -59,7 +59,7 @@ export const SignatureOverlay: React.FC<SignatureOverlayProps> = ({
   };
 
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
+    const handleMouseMove = (e: PointerEvent) => {
       if (isDragging) {
         const deltaX = (e.clientX - dragStartRef.current.x) / scale;
         const deltaY = (e.clientY - dragStartRef.current.y) / scale;
@@ -92,13 +92,15 @@ export const SignatureOverlay: React.FC<SignatureOverlayProps> = ({
     };
 
     if (isDragging || isResizing) {
-      window.addEventListener('mousemove', handleMouseMove);
-      window.addEventListener('mouseup', handleMouseUp);
+      window.addEventListener('pointermove', handleMouseMove);
+      window.addEventListener('pointerup', handleMouseUp);
+      window.addEventListener('pointercancel', handleMouseUp);
     }
 
     return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('pointermove', handleMouseMove);
+      window.removeEventListener('pointerup', handleMouseUp);
+      window.removeEventListener('pointercancel', handleMouseUp);
     };
   }, [isDragging, isResizing, scale, pageDims, onChange]);
 
@@ -152,22 +154,24 @@ export const SignatureOverlay: React.FC<SignatureOverlayProps> = ({
         display: 'flex',
         padding: 0,
         boxSizing: 'border-box',
-        overflow: 'hidden',
+        overflow: 'visible',
+        touchAction: 'none',
 
       }}
-      onMouseDown={handleMouseDownDrag}
+      onPointerDown={handleMouseDownDrag}
+      onClick={event => event.stopPropagation()}
     >
       <SignatureStamp imageUrl={user.avatarUrl} displayName={user.displayName} template={template} />
 
       <div
-        onMouseDown={handleMouseDownResize}
+        onPointerDown={handleMouseDownResize}
         title="Kéo góc để thay đổi kích thước (khóa tỷ lệ 4:3)"
         style={{
           position: 'absolute',
           right: '-6px',
           bottom: '-6px',
-          width: '14px',
-          height: '14px',
+          width: '22px',
+          height: '22px',
           backgroundColor: '#17674F',
           border: '2px solid #FFFFFF',
           borderRadius: '50%',

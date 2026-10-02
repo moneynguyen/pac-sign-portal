@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
+import { Brand } from '../components/common/Brand';
 import type { UserProfile } from '../types/portal';
 import { apiPortalService } from '../services/apiPortalService';
 import { Alert } from '../components/common/Alert';
 import { FeedbackModal } from '../components/common/FeedbackModal';
 import { isValidPassword, PASSWORD_POLICY_MESSAGE } from '../../server/src/shared/passwordPolicy';
-import { ShieldCheck, Lock, User, ArrowRight, KeyRound } from 'lucide-react';
+import { Lock, User, ArrowRight, KeyRound } from 'lucide-react';
 
 interface AdminLoginPageProps {
   onLoginSuccess: (user: UserProfile) => void;
@@ -92,24 +93,10 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onLoginSuccess, 
   };
 
   return (
-    <div style={{ minHeight: 'calc(100vh - 120px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>
-      <div className="card" style={{ width: '100%', maxWidth: '440px', padding: '32px', borderTop: '4px solid var(--color-primary)' }}>
+    <div className="login-shell" style={{ minHeight: 'calc(100vh - 120px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>
+      <div className="card login-card" style={{ width: '100%', maxWidth: '440px', padding: '32px', borderTop: '4px solid var(--color-primary)' }}>
         <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-          <div
-            style={{
-              width: '56px',
-              height: '56px',
-              borderRadius: '50%',
-              background: 'var(--color-primary-light)',
-              color: 'var(--color-primary)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: '12px',
-            }}
-          >
-            <ShieldCheck size={32} />
-          </div>
+          <Brand />
           <h2 style={{ fontSize: '22px', color: 'var(--color-primary)' }}>Đăng nhập Quản Trị Viên</h2>
           <p style={{ color: 'var(--color-text-muted)', fontSize: '13px', marginTop: '4px' }}>
             Khu vực dành riêng cho Admin quản lý User, Ảnh chữ ký & Chứng thư PFX

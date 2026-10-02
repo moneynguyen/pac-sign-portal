@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "test": "node src/tests/runTests.ts && node tests/pdfRender.test.ts && node tests/apiOrigin.test.mjs && node tests/totpQr.test.mjs && node tests/cropPreview.test.mjs && node tests/signatureTransparency.test.ts",
+    "test": "node src/tests/runTests.ts && node tests/pdfRender.test.ts && node tests/apiOrigin.test.mjs && node tests/totpQr.test.mjs && node tests/cropPreview.test.mjs && node tests/signatureTransparency.test.ts && node tests/portalUi.test.mjs && node tests/mobilePlacement.test.ts",
     "lint": "oxlint",
     "preview": "vite preview"
   },

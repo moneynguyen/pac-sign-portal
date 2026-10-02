@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { SigningJob } from '../../types/portal';
 import { CheckCircle2, Download, History, Loader2, RefreshCw, Mail } from 'lucide-react';
 import { Alert } from '../common/Alert';
+import { FeedbackModal } from '../common/FeedbackModal';
 
 interface SigningResultProps {
   job: SigningJob;
@@ -24,6 +25,7 @@ export const SigningResult: React.FC<SigningResultProps> = ({
   const [recipientInput, setRecipientInput] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [emailStatus, setEmailStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [emailErrorPopup, setEmailErrorPopup] = useState<string | null>(null);
 
   const handleSendSignedPdf = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -38,15 +40,19 @@ export const SigningResult: React.FC<SigningResultProps> = ({
           ? `Đã gửi tài liệu cho ${result.sentCount} người nhận.`
           : `Đã gửi ${result.sentCount}; ${result.failedCount} email chưa gửi được. Bản PDF vẫn có thể tải xuống.`,
       });
+      if (result.failedCount > 0) setEmailErrorPopup(`Đã gửi ${result.sentCount}; ${result.failedCount} email chưa gửi được. Bản PDF vẫn có thể tải xuống.`);
     } catch (error) {
-      setEmailStatus({ ok: false, message: error instanceof Error ? error.message : 'Không thể gửi email. Bản PDF đã ký không bị ảnh hưởng.' });
+      const message = error instanceof Error ? error.message : 'Không thể gửi email. Bản PDF đã ký không bị ảnh hưởng.';
+      setEmailStatus({ ok: false, message });
+      setEmailErrorPopup(message);
     } finally {
       setIsSending(false);
     }
   };
 
   return (
-    <div style={{ maxWidth: '680px', margin: '40px auto', padding: '0 16px' }}>
+    <div className="sign-result" style={{ maxWidth: '680px', margin: '40px auto', padding: '0 16px' }}>
+      <FeedbackModal message={emailErrorPopup} title="Không thể gửi email" onClose={() => setEmailErrorPopup(null)} />
       <div className="card" style={{ textAlign: 'center', padding: '40px 24px' }}>
         {currentStatus !== 'completed' && currentStatus !== 'failed' ? (
           <div>
@@ -112,16 +118,16 @@ export const SigningResult: React.FC<SigningResultProps> = ({
               Tài liệu <strong>{job.documentName}</strong> đã được đóng dấu chữ ký thành công.
             </p>
 
-            <Alert
-              type="info"
-              title="Chữ ký số đã được tạo"
-              message="PDF đã được ký bằng chứng thư PFX và private key của người dùng. Tệp chỉ được giữ tạm để tải xuống, hệ thống không lưu bản PDF lâu dài."
-            />
 
+            <div className="result-file-card"><strong>{job.documentName}</strong><span>Người ký: {job.signerName}</span></div>
+            {signedPdfBlobUrl && <a href={signedPdfBlobUrl} download={`Signed_${job.documentName}`} className="btn btn-primary btn-lg result-download"><Download size={20} />Tải PDF đã ký</a>}
             <form onSubmit={handleSendSignedPdf} style={{ marginTop: 16, padding: 16, textAlign: 'left', background: '#F8FAF9', border: '1px solid var(--color-border)', borderRadius: 10 }}>
               <label htmlFor="signed-pdf-recipients" style={{ display: 'block', fontWeight: 600, fontSize: 14, marginBottom: 6 }}>Gửi bản PDF đã ký qua email</label>
               <textarea
                 id="signed-pdf-recipients"
+                inputMode="email"
+                autoCapitalize="none"
+                autoCorrect="off"
                 required
                 rows={2}
                 value={recipientInput}
@@ -136,29 +142,13 @@ export const SigningResult: React.FC<SigningResultProps> = ({
               </button>
             </form>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center', marginTop: '24px' }}>
-              {signedPdfBlobUrl ? (
-                <a
-                  href={signedPdfBlobUrl}
-                  download={`Signed_${job.documentName}`}
-                  className="btn btn-primary btn-lg"
-                  style={{ minWidth: '280px' }}
-                >
-                  <Download size={20} /> Tải tài liệu đã ký (.pdf)
-                </a>
-              ) : (
-                <div style={{ color: 'var(--color-text-muted)' }}>Đang tạo liên kết tải xuống...</div>
-              )}
 
-              <div style={{ display: 'flex', gap: '12px', marginTop: '12px' }}>
-                <button onClick={onSignNewDoc} className="btn btn-secondary">
-                  <RefreshCw size={16} /> Ký tài liệu khác
-                </button>
-                <button onClick={onGoToLogs} className="btn btn-secondary">
-                  <History size={16} /> Xem nhật ký ký
-                </button>
-              </div>
+            <p style={{ color: 'var(--color-text-muted)', fontSize: 12, marginTop: 16 }}>Tài liệu chỉ được giữ tạm để gửi email (15 phút), không lưu lâu dài.</p>
+            <div className="result-actions">
+              <button onClick={onSignNewDoc} className="btn btn-secondary"><RefreshCw size={16} />Ký tài liệu khác</button>
+              <button onClick={onGoToLogs} className="btn btn-secondary"><History size={16} />Nhật ký ký</button>
             </div>
+
           </div>
         ) : (
           <div>

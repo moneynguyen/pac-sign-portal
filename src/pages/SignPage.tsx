@@ -6,7 +6,8 @@ import { PdfViewer } from '../components/sign/PdfViewer';
 import { SigningReview } from '../components/sign/SigningReview';
 import { SigningResult } from '../components/sign/SigningResult';
 import { Alert } from '../components/common/Alert';
-import { FileSignature, ArrowRight, ArrowLeft } from 'lucide-react';
+import { FeedbackModal } from '../components/common/FeedbackModal';
+import { ShieldCheck, ArrowRight, ArrowLeft } from 'lucide-react';
 
 interface SignPageProps {
   currentUser: UserProfile;
@@ -14,6 +15,7 @@ interface SignPageProps {
 }
 
 export const SignPage: React.FC<SignPageProps> = ({ currentUser, onGoToLogs }) => {
+  const [signError, setSignError] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [template, setTemplate] = useState<'O1' | 'O2' | 'O3'>('O1');
 
@@ -33,7 +35,7 @@ export const SignPage: React.FC<SignPageProps> = ({ currentUser, onGoToLogs }) =
 
   // Certificate state
   const [cert, setCert] = useState<CertificateSummary | null>(null);
-  const [eligibility, setEligibility] = useState<{ eligible: boolean; reason?: string }>({ eligible: true });
+  const [eligibility, setEligibility] = useState<{ eligible: boolean; reason?: string }>({ eligible: false, reason: 'Đang kiểm tra điều kiện ký…' });
 
   // Signing job & Signed PDF result state
   const [isSigning, setIsSigning] = useState(false);
@@ -81,7 +83,7 @@ export const SignPage: React.FC<SignPageProps> = ({ currentUser, onGoToLogs }) =
       setStep(4);
     } catch (err: any) {
       setIsSigning(false);
-      alert('Không thể thực hiện ký số: ' + (err.message || err));
+      setSignError('Không thể thực hiện ký số: ' + (err.message || err));
     }
   };
 
@@ -107,196 +109,34 @@ export const SignPage: React.FC<SignPageProps> = ({ currentUser, onGoToLogs }) =
   };
 
   return (
-    <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '24px' }}>
-      {/* Stepper Header */}
-      <div style={{ marginBottom: '24px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-          <div>
-            <h1 style={{ fontSize: '24px', color: 'var(--color-primary)', display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <FileSignature size={28} /> Ký tài liệu PDF nội bộ
-            </h1>
-            <p style={{ color: 'var(--color-text-muted)', fontSize: '14px' }}>
-              Tải tài liệu, định vị khung ký 4:3 và ký số bằng chứng thư cá nhân.
-            </p>
-          </div>
-        </div>
-
-        {/* 3 Step Wizard Navigation */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr 1fr',
-            gap: '12px',
-            background: '#FFFFFF',
-            padding: '12px 16px',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--color-border)',
-            boxShadow: 'var(--shadow-sm)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              color: step === 1 ? 'var(--color-primary)' : 'var(--color-text-muted)',
-              fontWeight: step === 1 ? 600 : 400,
-            }}
-          >
-            <div
-              style={{
-                width: '28px',
-                height: '28px',
-                borderRadius: '50%',
-                background: step === 1 ? 'var(--color-primary)' : '#E2E8F0',
-                color: step === 1 ? '#FFFFFF' : '#475569',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '13px',
-                fontWeight: 600,
-              }}
-            >
-              1
-            </div>
-            <span>1. Chọn tài liệu PDF</span>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              color: step === 2 ? 'var(--color-primary)' : 'var(--color-text-muted)',
-              fontWeight: step === 2 ? 600 : 400,
-            }}
-          >
-            <div
-              style={{
-                width: '28px',
-                height: '28px',
-                borderRadius: '50%',
-                background: step === 2 ? 'var(--color-primary)' : '#E2E8F0',
-                color: step === 2 ? '#FFFFFF' : '#475569',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '13px',
-                fontWeight: 600,
-              }}
-            >
-              2
-            </div>
-            <span>2. Đặt vùng ký 4:3</span>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              color: step >= 3 ? 'var(--color-primary)' : 'var(--color-text-muted)',
-              fontWeight: step >= 3 ? 600 : 400,
-            }}
-          >
-            <div
-              style={{
-                width: '28px',
-                height: '28px',
-                borderRadius: '50%',
-                background: step >= 3 ? 'var(--color-primary)' : '#E2E8F0',
-                color: step >= 3 ? '#FFFFFF' : '#475569',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '13px',
-                fontWeight: 600,
-              }}
-            >
-              3
-            </div>
-            <span>3. Xác nhận & Tải kết quả</span>
-          </div>
-        </div>
+    <div className={`sign-page sign-page-${step === 1 ? 'upload' : step === 2 ? 'placement' : step === 3 ? 'review' : 'result'}`}>
+      <FeedbackModal message={signError} onClose={() => setSignError(null)} title="Không thể ký tài liệu" />
+      <div className="page-heading">
+        <div><span className="eyebrow">KHÔNG GIAN KÝ SỐ</span><h1>Ký tài liệu PDF</h1><p>Chọn tài liệu, đặt chữ ký và xác nhận bằng chứng thư của bạn.</p></div>
+        <span className="badge badge-neutral"><ShieldCheck size={14} /> Tài liệu nội bộ</span>
       </div>
-
-      {/* Signing Eligibility Check Banner */}
-      {!eligibility.eligible && (
-        <Alert
-          type="warning"
-          title="Tài khoản chưa thể ký số"
-          message={
-            <div>
-              {eligibility.reason} <br />
-              Vui lòng liên hệ Quản trị viên hệ thống (Admin) để cập nhật mẫu chữ ký 4:3 và gắn chứng thư PFX trước khi thực hiện ký.
-            </div>
-          }
-        />
-      )}
-
-      {/* Step 1: Pdf Dropzone */}
-      {step === 1 && <PdfDropzone onFileSelected={handleFileSelected} />}
-
-      {/* Step 2: Pdf Viewer & 4:3 Signature Overlay positioning */}
-      {step === 2 && fileBytes && selectedFile && (
-        <div style={{ height: 'calc(100vh - 280px)', display: 'flex', flexDirection: 'column' }}>
-          <div style={{ flex: 1, position: 'relative' }}>
-            <PdfViewer
-              pdfFileBytes={fileBytes}
-              fileName={selectedFile.name}
-              placement={placement}
-              user={currentUser}
-              cert={cert}
-              onPlacementChange={setPlacement}
-              template={template}
-            />
-          </div>
-
-          {/* Action Bar */}
-          <div
-            style={{
-              background: '#FFFFFF',
-              borderTop: '1px solid var(--color-border)',
-              padding: '14px 24px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-              flexWrap: 'wrap',
-            }}
-          >
-            <button onClick={() => setStep(1)} className="btn btn-secondary">
-              <ArrowLeft size={16} /> Chọn tệp khác
-            </button>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
-              Mẫu hiển thị
-              <select
-                aria-label="Mẫu chữ ký hiển thị"
-                value={template}
-                onChange={(event) => setTemplate(event.target.value as 'O1' | 'O2' | 'O3')}
-                style={{ minHeight: '40px', padding: '6px 10px', borderRadius: '8px', border: '1px solid var(--color-border)', background: '#FFFFFF' }}
-              >
-                <option value="O1">O1 · Ảnh + ngày giờ (mặc định)</option>
-                <option value="O2">O2 · Ảnh + họ tên + ngày giờ</option>
-                <option value="O3">O3 · Chỉ ảnh chữ ký</option>
-              </select>
-            </label>
-
-            <div style={{ fontSize: '13px', color: 'var(--color-text-muted)' }}>
-              Kéo góc để đổi kích thước; nội dung sẽ thu phóng cùng khung 4:3.
-            </div>
-
-            <button
-              onClick={() => setStep(3)}
-              disabled={!eligibility.eligible}
-              className="btn btn-primary btn-lg"
-            >
-              Tiếp tục xác nhận <ArrowRight size={18} />
-            </button>
-          </div>
+      <div className="sign-steps" aria-label="Các bước ký tài liệu">
+        {[{ number: 1, label: 'Tải PDF' }, { number: 2, label: 'Đặt chữ ký' }, { number: 3, label: 'Xác nhận' }].map(item => (
+          <div key={item.number} className={`sign-step${Math.min(step, 3) === item.number ? ' active' : ''}`} aria-current={Math.min(step, 3) === item.number ? 'step' : undefined}><span>{item.number}</span>{item.label}</div>
+        ))}
+      </div>
+      {!eligibility.eligible && <Alert type="warning" title="Tài khoản chưa thể ký số" message={<div>{eligibility.reason}<br />Vui lòng liên hệ Quản trị viên để kiểm tra ảnh chữ ký, chứng thư PFX và quyền ký.</div>} />}
+      {step === 1 && <section className="sign-upload-panel" aria-label="Chọn tài liệu cần ký">
+        {eligibility.eligible && <div className="upload-readiness"><ShieldCheck size={20} />Ảnh chữ ký và chứng thư đã sẵn sàng · {currentUser.displayName}</div>}
+        <PdfDropzone onFileSelected={handleFileSelected} />
+        <p className="upload-privacy-note">Tài liệu chỉ được xử lý tạm thời, không lưu lâu dài trên hệ thống.</p>
+      </section>}
+      {step === 2 && fileBytes && selectedFile && <>
+        <div className="sign-workspace">
+          <PdfViewer pdfFileBytes={fileBytes} fileName={selectedFile.name} placement={placement} user={currentUser} cert={cert}
+            onPlacementChange={setPlacement} template={template} onTemplateChange={setTemplate} />
         </div>
-      )}
+        <div className="sign-action-bar">
+          <button onClick={() => setStep(1)} className="btn btn-secondary"><ArrowLeft size={16} /> Chọn tệp khác</button>
+          <p>Khung nét đứt chỉ để định vị, không xuất hiện trong PDF đã ký.</p>
+          <button onClick={() => setStep(3)} disabled={!eligibility.eligible} className="btn btn-primary btn-lg">Tiếp tục xác nhận <ArrowRight size={18} /></button>
+        </div>
+      </>}
 
       {/* Step 3: Review & Confirmation with Live PDF Preview */}
       {step === 3 && selectedFile && fileBytes && cert && (

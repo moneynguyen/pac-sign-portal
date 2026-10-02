@@ -106,8 +106,8 @@ adminRouter.put('/notifications', (req: AuthenticatedRequest, res) => {
 
 adminRouter.put('/email-templates/:templateId', (req: AuthenticatedRequest, res) => {
   try {
-    const { subject, text, html } = req.body ?? {};
-    saveEmailTemplate(req.params.templateId, { subject, text, html });
+    const { subject, text, html, format } = req.body ?? {};
+    saveEmailTemplate(req.params.templateId, { subject, text, html, format });
     logAudit(req.user!.username, 'UPDATE_EMAIL_TEMPLATE', req.params.templateId, 'Cập nhật mẫu email thông báo.');
     res.json(getEmailTemplates().find((template) => template.templateId === req.params.templateId));
   } catch (error) {
@@ -193,6 +193,36 @@ adminRouter.post('/users', (req: AuthenticatedRequest, res) => {
     mfaRequired: false,
     mustEnrollMfa: false,
   });
+});
+
+adminRouter.delete('/users/:id', (req: AuthenticatedRequest, res) => {
+  const { id } = req.params;
+  if (req.user!.userId === id) {
+    res.status(400).json({ error: 'Quản trị viên không thể tự xóa tài khoản đang đăng nhập.' });
+    return;
+  }
+  const user = db.prepare('SELECT * FROM users WHERE id=?').get(id) as UserEntity | undefined;
+  if (!user) {
+    res.status(404).json({ error: 'Người dùng không tồn tại.' });
+    return;
+  }
+  if (req.body?.confirmUsername !== user.username) {
+    res.status(400).json({ error: 'Nhập chính xác tên tài khoản để xác nhận xóa vĩnh viễn.' });
+    return;
+  }
+  try {
+    db.transaction(() => {
+      // Explicit cleanup also protects databases opened without FK enforcement.
+      for (const table of ['certificates', 'mfa_challenges', 'mfa_enrollments', 'mfa_recovery_codes']) {
+        db.prepare(`DELETE FROM ${table} WHERE userId=?`).run(id);
+      }
+      db.prepare('DELETE FROM users WHERE id=?').run(id);
+      logAudit(req.user!.username, 'DELETE_USER', user.username, `Xóa vĩnh viễn tài khoản ${user.displayName}, ảnh ký, PFX và MFA; giữ nhật ký ký.`);
+    })();
+    res.json({ deleted: true });
+  } catch {
+    res.status(500).json({ error: 'Không thể xóa tài khoản. Dữ liệu chưa được thay đổi.' });
+  }
 });
 
 // Lock / Unlock User API
@@ -378,6 +408,33 @@ adminRouter.post('/users/:id/certificate', upload.single('pfxFile'), (req: Authe
     });
   } catch (err: any) {
     res.status(400).json({ error: err.message || 'Không thể kiểm tra tệp PFX.' });
+  }
+});
+
+// Only grant/revoke Signer; never allow this endpoint to grant Admin.
+adminRouter.put('/users/:id/signer-role', (req: AuthenticatedRequest, res) => {
+  const enabled = req.body?.enabled;
+  if (typeof enabled !== 'boolean') {
+    res.status(400).json({ error: 'Trạng thái vai trò Người ký phải là bật hoặc tắt.' });
+    return;
+  }
+  const user = db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id) as UserEntity | undefined;
+  if (!user) {
+    res.status(404).json({ error: 'Người dùng không tồn tại.' });
+    return;
+  }
+  try {
+    const roles: string[] = JSON.parse(user.roles || '[]');
+    const nextRoles = enabled ? [...new Set([...roles, 'Signer'])] : roles.filter(role => role !== 'Signer');
+    db.transaction(() => {
+      db.prepare('UPDATE users SET roles=?, signingEnabled=? WHERE id=?')
+        .run(JSON.stringify(nextRoles), enabled ? user.signingEnabled : 0, user.id);
+      logAudit(req.user!.username, enabled ? 'GRANT_SIGNER_ROLE' : 'REVOKE_SIGNER_ROLE', user.username,
+        `${enabled ? 'Cấp' : 'Thu hồi'} vai trò Người ký${enabled ? '; không tự bật quyền ký.' : '; tắt quyền ký.'}`);
+    })();
+    res.json({ roles: nextRoles, signingEnabled: enabled ? Boolean(user.signingEnabled) : false });
+  } catch {
+    res.status(500).json({ error: 'Không thể cập nhật vai trò Người ký.' });
   }
 });
 

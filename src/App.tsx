@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import './styles/tokens.css';
+import './styles/portal.css';
 import type { UserProfile } from './types/portal';
 import { apiPortalService } from './services/apiPortalService';
 import { Header } from './components/common/Header';
@@ -107,16 +108,18 @@ export function App() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-bg)' }}>
+    <div className={`portal-app${currentUser && !currentUser.mustChangePassword && !currentUser.mustEnrollMfa ? ' portal-authenticated' : ''}`}>
+      <a className="skip-link" href="#main-content">Bỏ qua menu, tới nội dung</a>
       <Header
         currentUser={currentUser?.mustChangePassword || currentUser?.mustEnrollMfa ? null : currentUser}
         activeRoute={activeRoute}
         onNavigate={handleNavigate}
         onLogout={handleLogout}
       />
-      <main style={{ flex: 1 }}>{renderContent()}</main>
+      <main className="portal-main" id="main-content">{renderContent()}</main>
 
       <footer
+        className="portal-footer"
         style={{
           borderTop: '1px solid var(--color-border)',
           backgroundColor: '#FFFFFF',
@@ -128,7 +131,7 @@ export function App() {
         }}
       >
         <div>
-          © 2026 <strong>PAC Sign Portal</strong> — Cổng ký số tài liệu nội bộ.
+          © 2026 <strong>Phú Hưng Assurance</strong> — Cổng ký số tài liệu nội bộ.
         </div>
         <div style={{ fontSize: '11px', marginTop: '4px', color: 'var(--color-text-light)' }}>
           Hệ thống ký PDF thử nghiệm • Giới hạn 20MB/100 trang • Vùng ký cố định 4:3 • Xử lý file tạm không lưu đĩa server

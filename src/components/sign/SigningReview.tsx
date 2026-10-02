@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import type { SignaturePlacement, UserProfile, CertificateSummary } from '../../types/portal';
 import { pdfjsLib, renderPdfPage } from '../../services/pdfWorker';
-import { FileText, ShieldCheck, User, CheckSquare, Square, ArrowLeft, Lock, Eye, Loader2 } from 'lucide-react';
+import { FileText, ShieldCheck, User, ArrowLeft, Lock, Eye, Loader2 } from 'lucide-react';
 import { SignatureStamp } from './SignatureStamp';
 
 interface SigningReviewProps {
@@ -56,7 +56,7 @@ export const SigningReview: React.FC<SigningReviewProps> = ({
         
         const unscaledViewport = page.getViewport({ scale: 1.0 });
         const containerWidth = previewContainerRef.current ? previewContainerRef.current.clientWidth - 32 : 600;
-        const computedScale = Math.min(0.9, Math.max(0.4, containerWidth / unscaledViewport.width));
+        const computedScale = Math.min(0.9, Math.max(0.1, containerWidth / unscaledViewport.width));
 
         if (isMounted) {
           setPreviewScale(computedScale);
@@ -97,7 +97,7 @@ export const SigningReview: React.FC<SigningReviewProps> = ({
   const overlayHeightPx = placement.height * previewScale;
 
   return (
-    <div style={{ maxWidth: '840px', margin: '24px auto', padding: '0 16px' }}>
+    <div className="sign-review" style={{ maxWidth: '960px', margin: '24px auto', padding: '0 16px' }}>
       <div className="card">
         <h2 style={{ fontSize: '20px', color: 'var(--color-primary)', marginBottom: '4px' }}>
           Xác nhận thông tin ký số
@@ -109,6 +109,7 @@ export const SigningReview: React.FC<SigningReviewProps> = ({
         {/* Section 1: Visual PDF Preview Canvas */}
         <div
           ref={previewContainerRef}
+          className="review-preview"
           style={{
             background: '#F1F5F9',
             padding: '16px',
@@ -118,7 +119,7 @@ export const SigningReview: React.FC<SigningReviewProps> = ({
             textAlign: 'center',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+          <div className="review-preview-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
             <div style={{ fontWeight: 600, fontSize: '13.5px', color: 'var(--color-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Eye size={16} /> Xem trước trang PDF sẽ ký (Trang {placement.pageIndex + 1})
             </div>
@@ -174,7 +175,7 @@ export const SigningReview: React.FC<SigningReviewProps> = ({
         </div>
 
         {/* Section 2: Document & Signer Info */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+        <div className="review-info-grid" style={{ marginBottom: '16px' }}>
           <div
             style={{
               background: '#F8FAFC',
@@ -225,39 +226,21 @@ export const SigningReview: React.FC<SigningReviewProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: 'var(--color-primary)', marginBottom: '8px', fontSize: '13.5px' }}>
             <ShieldCheck size={16} /> Chứng thư ký số PFX
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '13px' }}>
+          <div className="review-info-grid" style={{ gap: '8px', fontSize: '13px', overflowWrap: 'anywhere' }}>
             <div><span style={{ color: 'var(--color-text-muted)' }}>Mã Serial:</span> <strong style={{ fontFamily: 'monospace' }}>{cert.serial}</strong></div>
             <div><span style={{ color: 'var(--color-text-muted)' }}>Trạng thái:</span> <span className="badge badge-success">Hợp lệ (PAdES ready)</span></div>
-            <div style={{ gridColumn: 'span 2' }}><span style={{ color: 'var(--color-text-muted)' }}>Subject:</span> <span style={{ fontSize: '12px' }}>{cert.subject}</span></div>
+            <div style={{ gridColumn: '1 / -1' }}><span style={{ color: 'var(--color-text-muted)' }}>Subject:</span> <span style={{ fontSize: '12px' }}>{cert.subject}</span></div>
           </div>
         </div>
 
-        {/* Consent Checkbox */}
-        <div
-          onClick={() => setHasConsented(!hasConsented)}
-          style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: '12px',
-            padding: '14px',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--color-border-strong)',
-            backgroundColor: hasConsented ? 'var(--color-primary-light)' : '#FFFFFF',
-            cursor: 'pointer',
-            marginBottom: '20px',
-            transition: 'all var(--transition-fast)',
-          }}
-        >
-          <div style={{ color: 'var(--color-primary)', marginTop: '2px' }}>
-            {hasConsented ? <CheckSquare size={20} /> : <Square size={20} />}
-          </div>
-          <div style={{ fontSize: '13.5px', lineHeight: 1.4, color: 'var(--color-text-main)' }}>
-            <strong>Tôi đã kiểm tra kỹ bản xem trước tài liệu và đồng ý ký số</strong> bằng chứng thư cá nhân thuộc quyền sở hữu của tôi.
-          </div>
-        </div>
+
+        <label className="signing-consent" style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: 16, borderRadius: 10, border: '1px solid var(--color-border-strong)', background: hasConsented ? 'var(--color-primary-light)' : '#fff', marginBottom: 20, cursor: 'pointer' }}>
+          <input type="checkbox" checked={hasConsented} disabled={isSigning} onChange={event => setHasConsented(event.target.checked)} style={{ width: 20, height: 20, flexShrink: 0, accentColor: 'var(--color-primary)' }} />
+          <span><strong>Tôi đã kiểm tra bản xem trước và đồng ý ký số</strong> bằng chứng thư cá nhân của tôi.</span>
+        </label>
 
         {/* Action Buttons */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="review-actions" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <button onClick={onBack} disabled={isSigning} className="btn btn-secondary">
             <ArrowLeft size={16} /> Quay lại điều chỉnh
           </button>
