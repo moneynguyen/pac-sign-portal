@@ -516,7 +516,7 @@ adminRouter.post('/users/:id/reset-password', (req: AuthenticatedRequest, res) =
   }
 
   const newHash = bcrypt.hashSync(newTempPass, 10);
-  db.prepare('UPDATE users SET passwordHash = ?, mustChangePassword = 1 WHERE id = ?').run(newHash, id);
+  db.prepare('UPDATE users SET passwordHash = ?, mustChangePassword = 1, sessionVersion = sessionVersion + 1 WHERE id = ?').run(newHash, id);
 
   logAudit(req.user!.username, 'RESET_PASSWORD', user.username, 'Admin đã đặt lại mật khẩu tạm thời.');
 

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { UploadCloud, FileText, Sparkles } from 'lucide-react';
 import { pdfjsLib } from '../../services/pdfWorker';
 import { Alert } from '../common/Alert';
-import { SAMPLE_PDF_BASE64 } from '../../data/samplePdfData';
+import { SAMPLE_PDF_BASE64, SAMPLE_PDF_FILENAME } from '../../data/samplePdfData';
 
 interface PdfDropzoneProps {
   onFileSelected: (file: File, bytes: Uint8Array, pageCount: number) => void;
@@ -77,7 +77,7 @@ export const PdfDropzone: React.FC<PdfDropzoneProps> = ({ onFileSelected }) => {
         bytes[i] = binaryString.charCodeAt(i);
       }
 
-      const sampleFile = new File([bytes], 'Weekly report week 27, 2026 - All Sales [2].pdf', {
+      const sampleFile = new File([bytes], SAMPLE_PDF_FILENAME, {
         type: 'application/pdf',
       });
       await processFileBytes(sampleFile, bytes);

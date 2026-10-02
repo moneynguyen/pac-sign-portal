@@ -37,6 +37,29 @@ def request_for(pdf_bytes: bytes, pfx: bytes, field_name: str) -> bytes:
 
 
 class WorkerEndToEndTests(unittest.TestCase):
+    def test_invalid_cms_signature_with_unchanged_pdf_digest_is_rejected(self):
+        signed_pdf = make_signed_pdf(make_unsigned_pdf(), self.pfx)
+        embedded = signatures_in(signed_pdf)[0]
+        original = embedded.signed_data.dump()
+        modified = embedded.signed_data.copy()
+        signature = bytearray(modified['signer_infos'][0]['signature'].native)
+        signature[0] ^= 1
+        modified['signer_infos'][0]['signature'] = bytes(signature)
+        changed = modified.dump()
+        self.assertEqual(len(changed), len(original))
+        original_hex, changed_hex = original.hex().encode(), changed.hex().encode()
+        self.assertIn(original_hex, signed_pdf.lower())
+        start = signed_pdf.lower().index(original_hex)
+        broken_pdf = signed_pdf[:start] + changed_hex + signed_pdf[start + len(original_hex):]
+        from pyhanko.sign.validation import validate_pdf_signature
+        from pyhanko_certvalidator import ValidationContext
+        status = validate_pdf_signature(signatures_in(broken_pdf)[0], signer_validation_context=ValidationContext(trust_roots=[], allow_fetching=False))
+        self.assertTrue(status.intact, 'PDF ByteRange digest is unchanged')
+        self.assertFalse(status.valid, 'CMS signature is cryptographically invalid')
+        result = handle_request(request_for(broken_pdf, self.pfx, 'Signature_2'))
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['code'], 'INVALID_SIGNATURE')
+
     @classmethod
     def setUpClass(cls):
         cls.pfx, _, _ = make_test_identity()

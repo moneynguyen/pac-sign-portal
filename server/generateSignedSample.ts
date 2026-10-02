@@ -1,36 +1,18 @@
-import fs from 'fs';
-import path from 'path';
-import { createCryptographicallySignedPdf } from './src/services/pdfCryptoSigner.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { runSigningWorker } from './src/services/signingWorkerClient.js';
+import { placementToPdfRect } from './src/services/pdfPlacement.js';
 
-async function generate() {
-  const pdfPath = path.join(process.cwd(), '../sample/Weekly report week 27, 2026 - All Sales [2].pdf');
-  const pfxPath = path.join(process.cwd(), '../sample/tiennguyen_cert.pfx');
-  const outputPath = path.join(process.cwd(), '../sample/Signed_Sample_Weekly_Report_PKCS7.pdf');
-
-  const pdfBuf = fs.readFileSync(pdfPath);
-  const pfxBuf = fs.readFileSync(pfxPath);
-
-  const result = await createCryptographicallySignedPdf({
-    pdfBuffer: pdfBuf,
-    placement: {
-      pageIndex: 0,
-      x: 100,
-      y: 100,
-      width: 160,
-      height: 120,
-    },
-    signerInfo: {
-      displayName: 'Nguyễn Minh Anh',
-      department: 'Phòng Kế Toán',
-      username: 'nmanh',
-    },
-    pfxBuffer: pfxBuf,
-    pfxPassword: '123456',
-  });
-
-  fs.writeFileSync(outputPath, result.signedPdfBytes);
-  console.log(`[GENERATED] File signed successfully with PKCS#7 certificate: ${outputPath}`);
-  console.log(`[SIZE] Output size: ${result.signedPdfBytes.length} bytes`);
+const [pdfPath, pfxPath, imagePath, outputPath] = process.argv.slice(2);
+if (![pdfPath, pfxPath, imagePath, outputPath].every(Boolean) || !process.env.SAMPLE_PFX_PASSWORD) {
+  throw new Error('Supply PDF, PFX, signature PNG and output paths; set SAMPLE_PFX_PASSWORD locally.');
 }
-
-generate().catch(console.error);
+const pdf = fs.readFileSync(pdfPath);
+const rect = await placementToPdfRect(pdf, { pageIndex: 0, x: 100, y: 100, width: 160, height: 120 });
+const result = await runSigningWorker({
+  pdfBytes: pdf, pfxBytes: fs.readFileSync(pfxPath), pfxPassword: Buffer.from(process.env.SAMPLE_PFX_PASSWORD),
+  fieldName: 'SampleSignature', pageIndex: 0, rect,
+  appearance: { template: 'O1', imageBase64: fs.readFileSync(imagePath).toString('base64') },
+});
+fs.writeFileSync(path.resolve(outputPath), result.signedPdfBytes);
+console.log('Signed sample created.');

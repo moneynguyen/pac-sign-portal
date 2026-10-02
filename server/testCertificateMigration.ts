@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import forge from 'node-forge';
+import { createPfxFixture, createMismatchedPfxFixture, validateFixturePdf } from './tests/pfxFixture.js';
 
 const testDbPath = path.join(process.cwd(), 'data', 'test-certificate-migration.sqlite');
 for (const suffix of ['', '-wal', '-shm']) {
@@ -14,16 +14,8 @@ process.env.PFX_MASTER_KEY = Buffer.alloc(32, 7).toString('base64');
 const { db, refreshStoredCertificateMetadata } = await import('./src/db.js');
 const { encryptSecret } = await import('./src/services/secretStore.js');
 
-const pair = forge.pki.rsa.generateKeyPair({ bits: 2048, e: 0x10001 });
-const certificate = forge.pki.createCertificate();
-certificate.publicKey = pair.publicKey;
-certificate.serialNumber = '340000003CB79657B4C881DE5800000000003C';
-certificate.validity.notBefore = new Date(Date.now() - 60_000);
-certificate.validity.notAfter = new Date(Date.now() + 24 * 60 * 60_000);
-certificate.setSubject([{ name: 'commonName', value: 'Nguyen Van Tien' }]);
-certificate.setIssuer(certificate.subject.attributes);
-certificate.sign(pair.privateKey, forge.md.sha256.create());
-const pfxBytes = Buffer.from(forge.asn1.toDer(forge.pkcs12.toPkcs12Asn1(pair.privateKey, certificate, '123456')).getBytes(), 'binary');
+const pfxBytes = createPfxFixture('Nguyen Van Tien', '340000003CB79657B4C881DE5800000000003C', '123456');
+
 db.prepare(`
   INSERT OR REPLACE INTO certificates
     (id, userId, subject, issuer, serial, validFrom, validTo, status, hasPrivateKey, pfxFilePath, encryptedPfxPassword)
