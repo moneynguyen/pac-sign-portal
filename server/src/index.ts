@@ -1,12 +1,14 @@
 import express from 'express';
 import cors from 'cors';
-import { CORS_ORIGINS } from './config.js';
+import { CORS_ORIGINS, IS_PRODUCTION } from './config.js';
 import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/admin.js';
 import { signerRouter } from './routes/signer.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
 
 const app = express();
+// The web proxy supplies one sanitized client IP, after trusting only NPM.
+if (IS_PRODUCTION) app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 
 app.disable('x-powered-by');
