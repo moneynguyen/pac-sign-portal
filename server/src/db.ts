@@ -20,6 +20,10 @@ if (!fs.existsSync(dataDir)) {
 const dbPath = configuredDbPath || path.join(dataDir, 'portal_database.sqlite');
 export const db = new Database(dbPath);
 
+db.exec(`CREATE TABLE IF NOT EXISTS revoked_sessions (
+  sessionId TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL
+)`);
+
 // Enable WAL mode for performance
 db.pragma('journal_mode = WAL');
 
@@ -186,6 +190,7 @@ db.exec(`
 
 const userColumns = db.pragma('table_info(users)') as Array<{ name: string }>;
 const userMigrations: Array<[string, string]> = [
+  ['sessionVersion', 'ALTER TABLE users ADD COLUMN sessionVersion INTEGER NOT NULL DEFAULT 0'],
   ['authSource', "ALTER TABLE users ADD COLUMN authSource TEXT NOT NULL DEFAULT 'local'"],
   ['directoryConfigId', 'ALTER TABLE users ADD COLUMN directoryConfigId TEXT'],
   ['directoryId', 'ALTER TABLE users ADD COLUMN directoryId TEXT'],

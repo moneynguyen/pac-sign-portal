@@ -64,7 +64,9 @@ test('Admin enables MFA for one user; setup session cannot access regular routes
   assert.equal((await request('/protected', undefined, setupHeaders as any, 'GET')).status, 403);
   assert.equal((await request('/auth/mfa/disable', { code: '000000' }, setupHeaders as any)).status, 403);
   assert.equal((await request('/auth/mfa/enroll/start', undefined, setupHeaders as any)).status, 403, 'First-login password change must precede QR provisioning');
-  assert.equal((await request('/auth/change-password', { oldPassword: 'StrongPassword123!', newPassword: 'Changed123' }, setupHeaders as any)).status, 200);
+  const passwordChanged = await request('/auth/change-password', { oldPassword: 'StrongPassword123!', newPassword: 'Changed123' }, setupHeaders as any);
+  assert.equal(passwordChanged.status, 200);
+  setupHeaders.Cookie = passwordChanged.headers.get('set-cookie')!.split(';')[0];
   const started = await request('/auth/mfa/enroll/start', undefined, setupHeaders as any);
   assert.equal(started.status, 200);
   const setup = await started.json() as { secret: string };

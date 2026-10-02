@@ -22,6 +22,7 @@ export interface UserEntity {
   mfaRequired: number;
   encryptedMfaSecret: string | null;
   lastTotpStep: number;
+  sessionVersion?: number;
   createdAt: string;
 }
 
@@ -65,4 +66,7 @@ export interface AuthClaims {
   displayName: string;
   roles: AppRole[];
   mfa?: boolean;
+  sessionVersion?: number;
+  jti?: string;
+  exp?: number;
 }

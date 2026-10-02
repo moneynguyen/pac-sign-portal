@@ -3,24 +3,15 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import forge from 'node-forge';
+import { createPfxFixture, createMismatchedPfxFixture, validateFixturePdf } from './tests/pfxFixture.js';
 
 const testDbPath = path.join(process.cwd(), 'data', `test-identity-migration-${process.pid}.sqlite`);
 for (const suffix of ['', '-wal', '-shm']) {
   const target = `${testDbPath}${suffix}`;
   if (fs.existsSync(target)) fs.unlinkSync(target);
 }
-const keyPair = forge.pki.rsa.generateKeyPair({ bits: 1024, e: 0x10001 });
-const testCertificate = forge.pki.createCertificate();
-testCertificate.publicKey = keyPair.publicKey;
-testCertificate.serialNumber = '01';
-testCertificate.validity.notBefore = new Date(Date.now() - 60_000);
-testCertificate.validity.notAfter = new Date(Date.now() + 24 * 60 * 60 * 1000);
-testCertificate.setSubject([{ name: 'commonName', value: 'Legacy User' }]);
-testCertificate.setIssuer(testCertificate.subject.attributes);
-testCertificate.sign(keyPair.privateKey, forge.md.sha256.create());
 const pfxPassword = 'synthetic-legacy-password';
-const pfxBase64 = Buffer.from(forge.asn1.toDer(forge.pkcs12.toPkcs12Asn1(keyPair.privateKey, testCertificate, pfxPassword)).getBytes(), 'binary').toString('base64');
+const pfxBase64 = createPfxFixture('Legacy User', '01', pfxPassword).toString('base64');
 const legacyDb = new Database(testDbPath);
 legacyDb.exec(`CREATE TABLE users (
   id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, displayName TEXT NOT NULL, email TEXT, department TEXT,

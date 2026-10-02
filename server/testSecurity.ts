@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import forge from 'node-forge';
+import { createPfxFixture, createMismatchedPfxFixture, validateFixturePdf } from './tests/pfxFixture.js';
 import { PDFDocument } from 'pdf-lib';
 import { decryptSecret, encryptSecret, isEncryptedSecret } from './src/services/secretStore.js';
 import { parsePfxCertificate, checkForExistingDigitalSignatures } from './src/services/pdfCryptoSigner.js';
@@ -16,17 +16,7 @@ if (await checkForExistingDigitalSignatures(Buffer.from(await detectionDocument.
 }
 const testCertificateSerial = '340000003CB79657B4C881DE5800000000003C';
 function createSyntheticPfx(): Buffer {
-  const pair = forge.pki.rsa.generateKeyPair({ bits: 2048, e: 0x10001 });
-  const certificate = forge.pki.createCertificate();
-  certificate.publicKey = pair.publicKey;
-  certificate.serialNumber = testCertificateSerial;
-  certificate.validity.notBefore = new Date(Date.now() - 60_000);
-  certificate.validity.notAfter = new Date(Date.now() + 24 * 60 * 60_000);
-  certificate.setSubject([{ name: 'commonName', value: 'Nguyen Van Tien' }]);
-  certificate.setIssuer(certificate.subject.attributes);
-  certificate.setExtensions([{ name: 'basicConstraints', cA: false }, { name: 'keyUsage', digitalSignature: true }]);
-  certificate.sign(pair.privateKey, forge.md.sha256.create());
-  return Buffer.from(forge.asn1.toDer(forge.pkcs12.toPkcs12Asn1(pair.privateKey, certificate, testPfxPassword)).getBytes(), 'binary');
+  return createPfxFixture('Nguyen Van Tien', testCertificateSerial, testPfxPassword);
 }
 
 const encrypted = encryptSecret('private material');
@@ -133,7 +123,7 @@ try {
   if (adminLogin.token) throw new Error('Admin login response must not expose the JWT to JavaScript.');
   const adminSetCookie = adminLoginResponse.headers.get('set-cookie');
   if (!adminSetCookie?.includes('pac_auth_token=')) throw new Error('Could not obtain Admin HttpOnly session cookie.');
-  const adminCookie = adminSetCookie.split(';', 1)[0];
+  let adminCookie = adminSetCookie.split(';', 1)[0];
 
   const missingTemporaryPasswordResponse = await fetch(`${baseUrl}/admin/users`, {
     method: 'POST',
@@ -162,14 +152,7 @@ try {
   });
   const matchingUser = await matchingUserResponse.json() as { id?: string };
   if (matchingUserResponse.status !== 201 || !matchingUser.id) throw new Error('Could not create matching-certificate signer fixture.');
-  const sourceCertificate = parsePfxCertificate(pfxBytes, testPfxPassword).certObj;
-  const mismatchedKeyPair = forge.pki.rsa.generateKeyPair({ bits: 1024, e: 0x10001 });
-  const mismatchedPfxBytes = Buffer.from(forge.asn1.toDer(forge.pkcs12.toPkcs12Asn1(
-    mismatchedKeyPair.privateKey,
-    sourceCertificate,
-    'mismatch-password',
-    { algorithm: '3des' },
-  )).getBytes(), 'binary');
+  const mismatchedPfxBytes = createMismatchedPfxFixture();
   const mismatchedPfxForm = new FormData();
   mismatchedPfxForm.append('pfxFile', new Blob([mismatchedPfxBytes], { type: 'application/x-pkcs12' }), 'mismatched.pfx');
   mismatchedPfxForm.append('password', 'mismatch-password');
@@ -287,6 +270,9 @@ try {
   if (changePasswordResponse.status !== 200) {
     throw new Error(`Temporary-password Admin must be able to change password; received HTTP ${changePasswordResponse.status}.`);
   }
+  const revokedAdminResponse = await fetch(`${baseUrl}/admin/users`, { headers: { Cookie: adminCookie } });
+  if (revokedAdminResponse.status !== 401) throw new Error('Password change must revoke the old session.');
+  adminCookie = changePasswordResponse.headers.get('set-cookie')!.split(';', 1)[0];
   const ungatedAdminResponse = await fetch(`${baseUrl}/admin/users`, { headers: { Cookie: adminCookie } });
   if (ungatedAdminResponse.status !== 200) {
     throw new Error(`Admin APIs must become available after password change; received HTTP ${ungatedAdminResponse.status}.`);

@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import { randomUUID } from 'node:crypto';
 import { db, getCurrentCertificateForUser } from '../db.js';
 import { JWT_SECRET } from '../config.js';
 import type { AuthClaims, UserEntity } from '../types.js';
@@ -18,8 +19,10 @@ export function generateToken(user: UserEntity, mfaVerified = false): string {
     displayName: user.displayName,
     roles: roles as any,
     mfa: mfaVerified,
+    sessionVersion: (db.prepare('SELECT sessionVersion FROM users WHERE id=?').get(user.id) as {sessionVersion: number} | undefined)?.sessionVersion ?? 0,
+    jti: randomUUID(),
   };
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: '8h' });
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: '8h', algorithm: 'HS256' });
 }
 
 export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
@@ -45,11 +48,13 @@ function authenticate(req: AuthenticatedRequest, res: Response, next: NextFuncti
   }
 
   try {
-    const claims = jwt.verify(token, JWT_SECRET) as AuthClaims;
+    const claims = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as AuthClaims;
 
     // Verify user exists and is active in database (Immediate account revocation check)
-    const dbUser = db.prepare('SELECT isLocked, signingEnabled, directoryEnabled, mfaEnabled, mfaRequired, roles FROM users WHERE id = ?').get(claims.userId) as UserEntity | undefined;
-    if (!dbUser) {
+    const dbUser = db.prepare('SELECT isLocked, signingEnabled, directoryEnabled, mfaEnabled, mfaRequired, roles, sessionVersion FROM users WHERE id = ?').get(claims.userId) as UserEntity | undefined;
+    if (!dbUser || !claims.jti || !Number.isSafeInteger(claims.sessionVersion)
+      || claims.sessionVersion !== dbUser.sessionVersion
+      || db.prepare('SELECT 1 FROM revoked_sessions WHERE sessionId=?').get(claims.jti)) {
       res.status(401).json({ error: 'Tài khoản không tồn tại trên hệ thống.' });
       return;
     }

@@ -4,6 +4,7 @@ import { CORS_ORIGINS, IS_PRODUCTION } from './config.js';
 import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/admin.js';
 import { signerRouter } from './routes/signer.js';
+import { safeRequestPath } from './middleware/safeLogging.js';
 import { createRateLimiter } from './middleware/rateLimit.js';
 
 const app = express();
@@ -37,7 +38,7 @@ app.use(express.urlencoded({ extended: true, limit: '20mb' }));
 
 // Request Logger
 app.use((req, res, next) => {
-  console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
+  console.log(`[${new Date().toISOString()}] ${req.method} ${safeRequestPath(req.originalUrl)}`);
   next();
 });
 
@@ -88,8 +89,9 @@ app.get('/api/health', (req, res) => {
 
 // Error handling middleware
 app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  console.error('[SERVER ERROR]', err);
-  res.status(500).json({ error: err.message || 'Lỗi hệ thống nội bộ.' });
+  const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 500 ? err.status : 500;
+  console.error('[SERVER ERROR]', { status, path: safeRequestPath(req.originalUrl) });
+  res.status(status).json({ error: IS_PRODUCTION ? 'Không thể xử lý yêu cầu.' : (err.message || 'Lỗi hệ thống nội bộ.') });
 });
 
 app.listen(PORT, () => {
