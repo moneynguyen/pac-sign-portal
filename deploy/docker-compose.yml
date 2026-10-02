@@ -28,10 +28,7 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./certs:/etc/nginx/certs:ro
+      - "192.168.69.133:8080:80"
 
 volumes:
   pac_sign_data:

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import forge from 'node-forge';
+import { createPfxFixture, createMismatchedPfxFixture, validateFixturePdf } from './tests/pfxFixture.js';
 import Database from 'better-sqlite3';
 import { PDFDocument } from 'pdf-lib';
 
@@ -14,18 +14,7 @@ const testCertificateSerial = '340000003CB79657B4C881DE5800000000003C';
 const testSignatureImage = 'iVBORw0KGgoAAAANSUhEUgAAAHgAAABaCAYAAABzAJLvAAABxklEQVR4nO3a0W3DIBQFULvqCIzTSTpgJ+k42aFVpFa10jgBDObZOuerHzUQLs9gJ9MEAAAAAAAAAAAAAAAAAHtL729f9/5mH3PPxtcCvXx8du2XPy9TJ6r1xAE/C1f4Bw5YeCcN+BrsvXCv++29PTfiQkg/Y4o4tlrzXoep6AeuFHx8wyo4t2ojT1R6ULFHr+a5R7itr+klFYYXeZE2r+BIQdVIFZW5ds4Y7dGY5hHhjl4c6cGE/I7jWZCjF/Pt+NbGUzzIFuGMPNCkwr6jBZ2zOJc2B1P7Afeu4lQ4MSXX57ZRK3dbqA64V8XtFXLaGG5OOzXtbe0rp7/qldvig+wRcGoUbm6bW9rNabu0j+GPND37SJ33+lZBtw51aY54++x1dxixBaz12TPUpeyT496HiB63z8vAg1Du49ft/2+VVcG9HwVaVduocJe2vAjpMcane/DIiWlxwr0Efw3ae3yhXi3Whhwt3Eh3lNfpwCJMYMm+O2JMwyehtoqjh3v6H921dBumcA8ccM33yb/Xqdz/wt7KSh43BHugCi4l3IMGnBOccE/6mCTYE1TwWpDCPamIP3YDAAAAAAAAAAAAAAAAAJjC+QaLsko08onU2wAAAABJRU5ErkJggg==';
 
 function createSyntheticPfx(): Buffer {
-  const keyPair = forge.pki.rsa.generateKeyPair({ bits: 2048, e: 0x10001 });
-  const certificate = forge.pki.createCertificate();
-  certificate.publicKey = keyPair.publicKey;
-  certificate.serialNumber = testCertificateSerial;
-  certificate.validity.notBefore = new Date(Date.now() - 60_000);
-  certificate.validity.notAfter = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  certificate.setSubject([{ name: 'commonName', value: 'Nguyen Van Tien' }]);
-  certificate.setIssuer(certificate.subject.attributes);
-  certificate.setExtensions([{ name: 'basicConstraints', cA: false }, { name: 'keyUsage', digitalSignature: true }]);
-  certificate.sign(keyPair.privateKey, forge.md.sha256.create());
-  const asn1 = forge.pkcs12.toPkcs12Asn1(keyPair.privateKey, certificate, testPfxPassword);
-  return Buffer.from(forge.asn1.toDer(asn1).getBytes(), 'binary');
+  return createPfxFixture('Nguyen Van Tien', testCertificateSerial, testPfxPassword);
 }
 
 async function createSyntheticPdf(): Promise<Buffer> {
@@ -84,41 +73,7 @@ function session(cookie: string): Record<string, string> {
 }
 
 function validateSignedPdf(pdf: Buffer) {
-  const text = pdf.toString('latin1');
-  const rangeMatch = text.match(/\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/);
-  const contentsMatch = text.match(/\/Contents\s*<([0-9A-Fa-f]+)>/);
-  if (!rangeMatch || !contentsMatch) throw new Error('Downloaded PDF is missing ByteRange or CMS Contents.');
-  const range = rangeMatch.slice(1).map(Number);
-  if (range.includes(1000000000) || range[2] + range[3] > pdf.length) {
-    throw new Error(`Downloaded PDF has invalid ByteRange: ${range.join(' ')}`);
-  }
-
-  const cmsHex = contentsMatch[1].replace(/(?:00)+$/, '');
-  const cms = forge.pkcs7.messageFromAsn1(forge.asn1.fromDer(forge.util.hexToBytes(cmsHex)));
-  const leafSerial = testCertificateSerial;
-  const leaf = (cms.certificates || []).find((certificate) => certificate.serialNumber.toUpperCase() === leafSerial);
-  if (!leaf || (cms.certificates || []).length < 1) throw new Error('Downloaded PDF does not embed its signing certificate.');
-
-  const signedContent = Buffer.concat([
-    pdf.subarray(range[0], range[0] + range[1]),
-    pdf.subarray(range[2], range[2] + range[3]),
-  ]);
-  const digest = forge.md.sha256.create();
-  digest.update(signedContent.toString('binary'));
-  const captured = cms.rawCapture as any;
-  const digestAttribute = captured.authenticatedAttributes.find((attribute: any) =>
-    forge.asn1.derToOid(attribute.value[0].value) === forge.pki.oids.messageDigest
-  );
-  if (!digestAttribute || digestAttribute.value[1].value[0].value !== digest.digest().getBytes()) {
-    throw new Error('Downloaded PDF content digest does not match CMS.');
-  }
-
-  const attributes = forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.SET, true, captured.authenticatedAttributes);
-  const attributesDigest = forge.md.sha256.create();
-  attributesDigest.update(forge.asn1.toDer(attributes).getBytes());
-  if (!leaf.publicKey.verify(attributesDigest.digest().getBytes(), captured.signature, 'RSASSA-PKCS1-V1_5')) {
-    throw new Error('Downloaded PDF CMS signature is not valid for the embedded leaf certificate.');
-  }
+  validateFixturePdf(pdf, testCertificateSerial);
 }
 
 try {
@@ -159,7 +114,7 @@ try {
   });
   if (!enableResponse.ok) throw new Error(`Enable signing failed: ${await enableResponse.text()}`);
 
-  const signerToken = await login('tiennguyen', 'TemporarySigner!2026');
+  let signerToken = await login('tiennguyen', 'TemporarySigner!2026');
   const mailAccessDenied = await fetch(`${baseUrl}/admin/mail/settings`, { headers: session(signerToken) });
   if (mailAccessDenied.status !== 403) throw new Error(`Non-admin SMTP settings access must return 403; received ${mailAccessDenied.status}.`);
   const saveMailSettings = await fetch(`${baseUrl}/admin/mail/settings`, {
@@ -206,6 +161,7 @@ try {
     body: JSON.stringify({ oldPassword: 'TemporarySigner!2026', newPassword: 'SignerPassword!2026' }),
   });
   if (!changePasswordResponse.ok) throw new Error(`Signer password change failed: ${await changePasswordResponse.text()}`);
+  signerToken = changePasswordResponse.headers.get('set-cookie')!.split(';', 1)[0];
   const otherUserToken = await login('ttlinh', 'Password123!');
   const inputPdf = await createSyntheticPdf();
 
@@ -319,25 +275,7 @@ try {
   });
   if (!reenableResponse.ok) throw new Error(`Could not re-enable matching signer after mismatch test: ${await reenableResponse.text()}`);
 
-  const sourcePfx = forge.pkcs12.pkcs12FromAsn1(
-    forge.asn1.fromDer(sourcePfxBytes.toString('binary')),
-    testPfxPassword,
-  );
-  const sourceBags = sourcePfx.safeContents.flatMap((content) => content.safeBags);
-  const sourceKey = sourceBags.find((bag) => bag.key)?.key;
-  const sourceLeaf = sourceBags.find((bag) => bag.cert?.serialNumber.toUpperCase() === '340000003CB79657B4C881DE5800000000003C')?.cert;
-  if (!sourceKey || !sourceLeaf) throw new Error('Could not build expired PFX regression fixture.');
-  const expiredCertificate = forge.pki.createCertificate();
-  expiredCertificate.publicKey = sourceLeaf.publicKey;
-  expiredCertificate.serialNumber = '02';
-  expiredCertificate.validity.notBefore = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
-  expiredCertificate.validity.notAfter = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  expiredCertificate.setSubject([{ name: 'commonName', value: 'Nguyen Van Tien' }]);
-  expiredCertificate.setIssuer([{ name: 'commonName', value: 'Expired signer' }]);
-  expiredCertificate.sign(sourceKey, forge.md.sha256.create());
-  const expiredPfx = Buffer.from(forge.asn1.toDer(
-    forge.pkcs12.toPkcs12Asn1(sourceKey, expiredCertificate, 'expired-password'),
-  ).getBytes(), 'binary');
+  const expiredPfx = createPfxFixture('Nguyen Van Tien', '02', 'expired-password', true);
   const expiredForm = new FormData();
   expiredForm.append('pfxFile', new Blob([expiredPfx], { type: 'application/x-pkcs12' }), 'expired.pfx');
   expiredForm.append('password', 'expired-password');

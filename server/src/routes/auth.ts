@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { JWT_SECRET } from '../config.js';
 import { db, logAudit } from '../db.js';
 import { generateToken, requireAuth, requireMfaSetupAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import type { UserEntity } from '../types.js';
@@ -148,7 +150,18 @@ router.post('/mfa/disable', requireAuth, (_req, res) => {
   res.status(403).json({ error: 'Chỉ Admin có quyền tắt MFA. Vui lòng liên hệ Admin.' });
 });
 
-router.post('/logout', (_req, res) => {
+router.post('/logout', (req, res) => {
+  const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : undefined;
+  const cookie = req.headers.cookie?.split(';').map(p => p.trim()).find(p => p.startsWith('pac_auth_token='))?.slice('pac_auth_token='.length);
+  for (const token of new Set([bearer, cookie].filter(Boolean))) {
+    try {
+      const claims = jwt.verify(token!, JWT_SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload;
+      if (typeof claims.jti === 'string' && typeof claims.exp === 'number') {
+        db.prepare('DELETE FROM revoked_sessions WHERE expiresAt <= ?').run(Math.floor(Date.now() / 1000));
+        db.prepare('INSERT OR IGNORE INTO revoked_sessions (sessionId, expiresAt) VALUES (?, ?)').run(claims.jti, claims.exp);
+      }
+    } catch { /* Expired/invalid token is already unusable. */ }
+  }
   const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
   res.setHeader('Set-Cookie', `pac_auth_token=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookie}`);
   res.json({ message: 'Đăng xuất thành công.' });
@@ -191,8 +204,9 @@ router.post('/change-password', requireMfaSetupAuth, (req: AuthenticatedRequest,
   }
 
   const newHash = bcrypt.hashSync(newPassword, 10);
-  db.prepare('UPDATE users SET passwordHash = ?, mustChangePassword = 0 WHERE id = ?').run(newHash, user.id);
+  db.prepare('UPDATE users SET passwordHash = ?, mustChangePassword = 0, sessionVersion = sessionVersion + 1 WHERE id = ?').run(newHash, user.id);
 
+  sessionCookie(res, user, req.user!.mfa === true);
   logAudit(user.username, 'CHANGE_PASSWORD', user.username, 'Người dùng đã thực hiện đổi mật khẩu thành công.');
 
   res.json({ message: 'Đổi mật khẩu thành công.' });

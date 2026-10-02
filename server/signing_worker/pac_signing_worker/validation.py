@@ -68,7 +68,7 @@ def inspect_pdf(
             SignatureCoverageLevel.ENTIRE_FILE,
             SignatureCoverageLevel.ENTIRE_REVISION,
         }
-        if not status.intact or not covered_revision:
+        if not status.intact or not status.valid or not covered_revision:
             raise SigningError("INVALID_SIGNATURE", "An existing PDF signature is damaged or has invalid coverage.")
 
         modification_allowed = status.docmdp_ok is not False

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import forge from 'node-forge';
+import { createPfxFixture, createMismatchedPfxFixture, validateFixturePdf } from './tests/pfxFixture.js';
 
 const dataDir = path.join(process.cwd(), 'data');
 const sourcePath = path.join(dataDir, 'test-backup-source.sqlite');
@@ -23,18 +23,8 @@ const [{ db }, { encryptSecret, decryptSecret }, { parsePfxCertificate }] = awai
   import('./src/services/pdfCryptoSigner.js'),
 ]);
 
-const keyPair = forge.pki.rsa.generateKeyPair({ bits: 2048, e: 0x10001 });
-const certificate = forge.pki.createCertificate();
-certificate.publicKey = keyPair.publicKey;
-certificate.serialNumber = '340000003CB79657B4C881DE5800000000003C';
-certificate.validity.notBefore = new Date(Date.now() - 60_000);
-certificate.validity.notAfter = new Date(Date.now() + 24 * 60 * 60_000);
-certificate.setSubject([{ name: 'commonName', value: 'Backup Restore Signer' }]);
-certificate.setIssuer(certificate.subject.attributes);
-certificate.sign(keyPair.privateKey, forge.md.sha256.create());
-const pfxBytes = Buffer.from(forge.asn1.toDer(
-  forge.pkcs12.toPkcs12Asn1(keyPair.privateKey, certificate, '123456'),
-).getBytes(), 'binary');
+const pfxBytes = createPfxFixture('Backup Restore Signer', '340000003CB79657B4C881DE5800000000003C', '123456');
+
 db.prepare(`
   UPDATE certificates
   SET pfxFilePath = ?, encryptedPfxPassword = ?
