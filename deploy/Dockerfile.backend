@@ -1,0 +1,23 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY server/package*.json ./
+RUN npm ci --omit=dev=false
+COPY server/ ./
+RUN npx tsc --noEmit
+
+FROM node:24-bookworm-slim AS runtime
+WORKDIR /app
+COPY --from=build /app /app
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-venv fonts-dejavu-core \
+    && python3 -m venv /opt/signing-venv \
+    && /opt/signing-venv/bin/pip install --no-cache-dir /app/signing_worker \
+    && mkdir -p /app/data \
+    && chown -R node:node /app \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV NODE_ENV=production
+ENV SIGNING_WORKER_PYTHON=/opt/signing-venv/bin/python
+EXPOSE 5000
+USER node
+CMD ["npm", "start"]

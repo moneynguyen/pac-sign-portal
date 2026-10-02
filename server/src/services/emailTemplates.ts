@@ -1,0 +1,126 @@
+export interface EmailTemplateSource {
+  subject: string;
+  text: string;
+  html: string;
+}
+
+export interface EmailTemplateVariables {
+  signerName?: string;
+  fileName?: string;
+  signedAt?: string;
+  recipientName?: string;
+}
+
+export interface RenderedEmailTemplate extends EmailTemplateSource {}
+
+const ALLOWED_VARIABLES = new Set(['signerName', 'fileName', 'signedAt', 'recipientName']);
+const TOKEN_PATTERN = /{{\s*([^{}]+?)\s*}}/g;
+const defaultTemplates = [
+  {
+    templateId: 'signSuccess', name: 'Thông báo ký thành công',
+    subject: '[PAC Sign] {{fileName}} đã được ký',
+    textBody: '{{signerName}} đã ký tài liệu {{fileName}} lúc {{signedAt}}.',
+    htmlBody: '<p><strong>{{signerName}}</strong> đã ký tài liệu <strong>{{fileName}}</strong> lúc {{signedAt}}.</p>',
+  },
+  {
+    templateId: 'loginFailure', name: 'Cảnh báo nhiều lần đăng nhập thất bại',
+    subject: '[PAC Sign] Cảnh báo đăng nhập thất bại',
+    textBody: 'Hệ thống ghi nhận nhiều lần đăng nhập thất bại trong khoảng thời gian cấu hình.',
+    htmlBody: '<p>Hệ thống ghi nhận nhiều lần đăng nhập thất bại trong khoảng thời gian cấu hình.</p>',
+  },
+  {
+    templateId: 'emailFailure', name: 'Thông báo gửi email thất bại',
+    subject: '[PAC Sign] Gửi email thất bại cho {{fileName}}',
+    textBody: 'Không gửi được email liên quan tài liệu {{fileName}} lúc {{signedAt}}.',
+    htmlBody: '<p>Không gửi được email liên quan tài liệu <strong>{{fileName}}</strong> lúc {{signedAt}}.</p>',
+  },
+  {
+    templateId: 'ldapFailure', name: 'Thông báo đồng bộ LDAP thất bại',
+    subject: '[PAC Sign] Đồng bộ LDAP thất bại',
+    textBody: 'Lần đồng bộ LDAP gần nhất không thành công lúc {{signedAt}}.',
+    htmlBody: '<p>Lần đồng bộ LDAP gần nhất không thành công lúc {{signedAt}}.</p>',
+  },
+  {
+    templateId: 'mfaAdminReset', name: 'Thông báo thay đổi MFA quản trị',
+    subject: '[PAC Sign] MFA được quản trị viên thay đổi',
+    textBody: 'Quản trị viên đã thay đổi trạng thái MFA cho {{recipientName}} lúc {{signedAt}}.',
+    htmlBody: '<p>Quản trị viên đã thay đổi trạng thái MFA cho <strong>{{recipientName}}</strong> lúc {{signedAt}}.</p>',
+  },
+  {
+    templateId: 'signedDocumentDelivery', name: 'Gửi tài liệu đã ký cho người nhận',
+    subject: 'Tài liệu đã ký: {{fileName}}',
+    textBody: 'Chào {{recipientName}},\n\nTài liệu {{fileName}} đã được {{signerName}} ký lúc {{signedAt}}. Vui lòng xem tệp PDF đính kèm.',
+    htmlBody: '<p>Chào {{recipientName}},</p><p>Tài liệu <strong>{{fileName}}</strong> đã được {{signerName}} ký lúc {{signedAt}}. Vui lòng xem tệp PDF đính kèm.</p>',
+  },
+];
+
+const seedTemplate = db.prepare(`
+  INSERT OR IGNORE INTO email_templates (templateId, name, subject, textBody, htmlBody, updatedAt)
+  VALUES (?, ?, ?, ?, ?, ?)
+`);
+for (const template of defaultTemplates) {
+  seedTemplate.run(template.templateId, template.name, template.subject, template.textBody, template.htmlBody, new Date(0).toISOString());
+}
+
+export interface EmailTemplateRecord {
+  templateId: string;
+  name: string;
+  subject: string;
+  textBody: string;
+  htmlBody: string;
+  updatedAt: string;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[character]!);
+}
+
+function validateHtmlTemplate(html: string): void {
+  if (/<\s*script\b|\bon[a-z]+\s*=|javascript\s*:/i.test(html)) {
+    throw new Error('Email HTML template contains unsupported active content.');
+  }
+}
+
+function substitute(source: string, variables: EmailTemplateVariables, html: boolean): string {
+  if (typeof source !== 'string' || source.length > 100_000) throw new Error('Email template content is invalid.');
+  const rendered = source.replace(TOKEN_PATTERN, (_token, name: string) => {
+    const key = name.trim();
+    if (!ALLOWED_VARIABLES.has(key)) throw new Error(`Email template variable is not allowed: ${key}`);
+    const value = variables[key as keyof EmailTemplateVariables];
+    if (typeof value !== 'string') throw new Error(`Email template variable is missing: ${key}`);
+    return html ? escapeHtml(value) : value;
+  });
+  if (rendered.includes('{{') || rendered.includes('}}')) throw new Error('Email template has an unbalanced variable token.');
+  return rendered;
+}
+
+export function renderTemplate(source: EmailTemplateSource, variables: EmailTemplateVariables): RenderedEmailTemplate {
+  if (!source || !variables) throw new Error('Email template input is invalid.');
+  validateHtmlTemplate(source.html);
+  const subject = substitute(source.subject, variables, false);
+  if (/[\r\n]/.test(subject) || subject.length > 255) throw new Error('Email subject is invalid.');
+  return {
+    subject,
+    text: substitute(source.text, variables, false),
+    html: substitute(source.html, variables, true),
+  };
+}
+export function getEmailTemplates(): EmailTemplateRecord[] {
+  return db.prepare('SELECT templateId, name, subject, textBody, htmlBody, updatedAt FROM email_templates ORDER BY templateId')
+    .all() as EmailTemplateRecord[];
+}
+
+export function saveEmailTemplate(templateId: string, source: EmailTemplateSource): void {
+  const template = getEmailTemplates().find((item) => item.templateId === templateId);
+  if (!template) throw new Error('Email template was not found.');
+  renderTemplate(source, {
+    signerName: 'Nguyen Van A', fileName: 'document.pdf',
+    signedAt: '01/10/2026 12:00', recipientName: 'Nguoi nhan',
+  });
+  db.prepare(`UPDATE email_templates SET subject = ?, textBody = ?, htmlBody = ?, updatedAt = ? WHERE templateId = ?`)
+    .run(source.subject, source.text, source.html, new Date().toISOString(), templateId);
+}
+import { db } from '../db.js';
+
