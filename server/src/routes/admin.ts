@@ -169,8 +169,8 @@ adminRouter.post('/users', (req: AuthenticatedRequest, res) => {
   const now = new Date().toISOString();
 
   db.prepare(`
-    INSERT INTO users (id, username, displayName, email, department, passwordHash, roles, signingEnabled, isLocked, mustChangePassword, hasCroppedAvatar, avatarUrl, createdAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 1, 0, NULL, ?)
+    INSERT INTO users (id, username, displayName, email, department, passwordHash, roles, signingEnabled, isLocked, mustChangePassword, hasCroppedAvatar, avatarUrl, createdAt, signatureImageReminderPending)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 1, 0, NULL, ?, 1)
   `).run(id, username.trim(), displayName.trim(), email || '', department || '', passHash, rolesJson, now);
 
   logAudit(req.user!.username, 'CREATE_USER', username.trim(), `Tạo tài khoản người dùng mới: ${displayName}`);
@@ -213,7 +213,7 @@ adminRouter.delete('/users/:id', (req: AuthenticatedRequest, res) => {
   try {
     db.transaction(() => {
       // Explicit cleanup also protects databases opened without FK enforcement.
-      for (const table of ['certificates', 'mfa_challenges', 'mfa_enrollments', 'mfa_recovery_codes']) {
+      for (const table of ['certificates', 'mfa_challenges', 'mfa_enrollments', 'mfa_recovery_codes', 'signing_access_requests']) {
         db.prepare(`DELETE FROM ${table} WHERE userId=?`).run(id);
       }
       db.prepare('DELETE FROM users WHERE id=?').run(id);

@@ -20,6 +20,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   onSaveAvatar,
 }) => {
   const [imageSrc, setImageSrc] = useState<string | null>(user?.avatarUrl || null);
+  const [success, setSuccess] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number>(1.0);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -116,7 +117,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   const handleSave = async () => {
     if (!canvasRef.current || !user || isProcessing || !previewSrc) return;
     const croppedBase64 = canvasRef.current.toDataURL('image/png');
-    try { setIsSaving(true); await onSaveAvatar(user.id, croppedBase64); }
+    try { setIsSaving(true); setSuccess(null); await onSaveAvatar(user.id, croppedBase64); setSuccess('Đã lưu ảnh chữ ký. Ảnh mới áp dụng cho những lần ký tiếp theo.'); }
     catch (error) { setError(error instanceof Error ? error.message : 'Không thể lưu mẫu ảnh chữ ký.'); }
     finally { setIsSaving(false); }
   };
@@ -125,7 +126,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={`Cắt & Căn chỉnh ảnh chữ ký 4:3 — ${user.displayName}`} maxWidth="680px">
-      <FeedbackModal message={error} onClose={() => setError(null)} />
+      <FeedbackModal type={error ? 'error' : 'success'} message={error || success} onClose={() => { setError(null); setSuccess(null); }} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
         <div>
           <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>

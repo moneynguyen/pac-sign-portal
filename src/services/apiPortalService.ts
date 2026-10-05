@@ -1,4 +1,6 @@
 import type { UserProfile, CertificateSummary, SigningLog, AuditLog, SignaturePlacement, MailSettings, NotificationPolicy, EmailTemplateRecord, MfaStatus, PublicLdapSettings, DirectorySyncStatus } from '../types/portal';
+import type { SigningAccessRequestStatus, SigningAccessRequestResult } from '../types/portal';
+import { sessionFetch as fetch, clearIdleSession } from './idleSession';
 
 // Development uses Vite's same-origin proxy. An absolute localhost/127.0.0.1
 // override otherwise loses SameSite=Strict session cookies across those hosts.
@@ -12,7 +14,29 @@ type LdapSettingsUpdate = Pick<PublicLdapSettings,
 > & { bindPassword?: string; caCertificatePem?: string; clearCaCertificate?: boolean };
 
 export const apiPortalService = {
+  async recordSessionActivity(): Promise<void> {
+    const response=await fetch(`${API_BASE_URL}/auth/activity`,{method:'POST',credentials:'include'});
+    if(!response.ok)throw new Error('Phiên đăng nhập không còn hợp lệ.');
+  },
+  async getSigningAccessRequestStatus(): Promise<SigningAccessRequestStatus> {
+    const response=await fetch(`${API_BASE_URL}/signer/access-request`,{credentials:'include'});
+    const data=await response.json();
+    if (!response.ok) throw new Error(data.error || 'Không thể tải trạng thái yêu cầu.');
+    return data;
+  },
+  async requestSigningAccess(): Promise<SigningAccessRequestResult> {
+    const response=await fetch(`${API_BASE_URL}/signer/access-request`,{method:'POST',credentials:'include'});
+    const data=await response.json();
+    if (typeof data.canRequest!=='boolean') throw new Error(data.error || 'Không thể gửi yêu cầu cấp quyền ký.');
+    return data;
+  },
+  async consumeSignatureImageReminder(): Promise<boolean> {
+    const response = await fetch(`${API_BASE_URL}/auth/signature-image-reminder`, {method:'POST',credentials:'include'});
+    if (!response.ok) throw new Error('Không thể tải lời nhắc ảnh chữ ký.');
+    return Boolean((await response.json()).show);
+  },
   async logout(): Promise<void> {
+    clearIdleSession();
     await fetch(`${API_BASE_URL}/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => undefined);
     localStorage.removeItem('pac_auth_token');
   },
@@ -260,6 +284,14 @@ export const apiPortalService = {
 
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Không thể lưu ảnh chữ ký.');
+  },
+
+  async updateMyAvatar(avatarBase64: string): Promise<void> {
+    const response = await fetch(`${API_BASE_URL}/signer/avatar`, {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ avatarBase64 }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Không thể cập nhật ảnh chữ ký.');
   },
 
   async getCertificate(userId: string): Promise<CertificateSummary | null> {

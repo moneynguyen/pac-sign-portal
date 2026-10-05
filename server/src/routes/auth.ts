@@ -10,11 +10,19 @@ import { authenticateDirectoryUser } from '../services/ldapDirectory.js';
 import { createMfaChallenge, confirmMfaEnrollment, startMfaEnrollment, verifyMfaChallenge } from '../services/mfa.js';
 import { isValidPassword, PASSWORD_POLICY_MESSAGE } from '../shared/passwordPolicy.js';
 import type { Response } from 'express';
+import { readIdleSession, touchIdleSession } from '../services/idleSession.js';
+import { decode } from 'jsonwebtoken';
 
 type DirectoryAuthenticator = (dn: string, password: string) => Promise<boolean>;
 
 function sessionCookie(res: Response, user: UserEntity, mfaVerified = false): void {
   const token = generateToken(user, mfaVerified);
+  const timing = decode(token) as {iat:number;exp:number};
+  const idle = readIdleSession(token,timing.iat*1000,timing.exp*1000);
+  if (idle) {
+    res.setHeader('X-Session-Id',idle.key);
+    res.setHeader('X-Session-Idle-Expires-At',String(idle.deadline));
+  }
   const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
   res.setHeader('Set-Cookie', `pac_auth_token=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${secureCookie}`);
 }
@@ -42,7 +50,21 @@ function publicUser(user: UserEntity) {
 export function createAuthRouter(directoryAuthenticator: DirectoryAuthenticator = authenticateDirectoryUser) {
 const router = Router();
 
+router.post('/activity', requireMfaSetupAuth, (req: AuthenticatedRequest,res) => {
+  const deadline=touchIdleSession(req.idleSessionKey!);
+  if (!deadline) {res.status(401).json({code:'SESSION_IDLE_EXPIRED',error:'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'});return;}
+  res.setHeader('X-Session-Idle-Expires-At',String(deadline));
+  res.json({idleExpiresAt:deadline});
+});
+
 // Login API
+router.post('/signature-image-reminder', requireAuth, (req: AuthenticatedRequest, res) => {
+  const user = db.prepare('SELECT mustChangePassword FROM users WHERE id=?').get(req.user!.userId) as {mustChangePassword:number};
+  if (user.mustChangePassword) { res.status(403).json({error:'Vui lòng hoàn tất đổi mật khẩu trước.'}); return; }
+  const result = db.prepare('UPDATE users SET signatureImageReminderPending=0 WHERE id=? AND signatureImageReminderPending=1').run(req.user!.userId);
+  res.json({show:result.changes===1});
+});
+
 router.post('/login', async (req, res) => {
   const { username, password } = req.body ?? {};
 

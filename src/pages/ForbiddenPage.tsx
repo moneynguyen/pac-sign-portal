@@ -1,11 +1,15 @@
 import React from 'react';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
+import type { UserProfile } from '../types/portal';
+import { SigningAccessRequest } from '../components/common/SigningAccessRequest';
 
 interface ForbiddenPageProps {
   onGoHome: () => void;
+  currentUser?: UserProfile;
 }
 
-export const ForbiddenPage: React.FC<ForbiddenPageProps> = ({ onGoHome }) => {
+export const ForbiddenPage: React.FC<ForbiddenPageProps> = ({ onGoHome, currentUser }) => {
+  const needsSigningAccess = currentUser && (!currentUser.roles.includes('Signer') || !currentUser.signingEnabled);
   return (
     <div style={{ minHeight: 'calc(100vh - 120px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>
       <div className="card" style={{ maxWidth: '500px', textAlign: 'center', padding: '40px 24px' }}>
@@ -33,9 +37,9 @@ export const ForbiddenPage: React.FC<ForbiddenPageProps> = ({ onGoHome }) => {
           Tài khoản hiện tại của bạn không có vai trò phù hợp để truy cập khu vực này. Vui lòng liên hệ Admin nếu bạn cần cấp quyền.
         </p>
 
-        <button onClick={onGoHome} className="btn btn-primary btn-lg">
+        {needsSigningAccess ? <SigningAccessRequest userId={currentUser.id}/> : <button onClick={onGoHome} className="btn btn-primary btn-lg">
           <ArrowLeft size={18} /> Quay lại trang chính
-        </button>
+        </button>}
       </div>
     </div>
   );

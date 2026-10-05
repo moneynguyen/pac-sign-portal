@@ -1,4 +1,9 @@
 export type AppRole = 'Signer' | 'Admin';
+export interface SigningAccessRequestStatus {
+  active: boolean; canRequest: boolean; pending: boolean;
+  lastSentAt: string | null; nextAllowedAt: string | null;
+}
+export interface SigningAccessRequestResult extends SigningAccessRequestStatus {sent:boolean; message:string}
 
 export interface UserProfile {
   id: string;

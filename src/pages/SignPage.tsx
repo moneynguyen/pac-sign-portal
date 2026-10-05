@@ -7,6 +7,7 @@ import { SigningReview } from '../components/sign/SigningReview';
 import { SigningResult } from '../components/sign/SigningResult';
 import { Alert } from '../components/common/Alert';
 import { FeedbackModal } from '../components/common/FeedbackModal';
+import { SigningAccessRequest } from '../components/common/SigningAccessRequest';
 import { ShieldCheck, ArrowRight, ArrowLeft } from 'lucide-react';
 
 interface SignPageProps {
@@ -120,7 +121,7 @@ export const SignPage: React.FC<SignPageProps> = ({ currentUser, onGoToLogs }) =
           <div key={item.number} className={`sign-step${Math.min(step, 3) === item.number ? ' active' : ''}`} aria-current={Math.min(step, 3) === item.number ? 'step' : undefined}><span>{item.number}</span>{item.label}</div>
         ))}
       </div>
-      {!eligibility.eligible && <Alert type="warning" title="Tài khoản chưa thể ký số" message={<div>{eligibility.reason}<br />Vui lòng liên hệ Quản trị viên để kiểm tra ảnh chữ ký, chứng thư PFX và quyền ký.</div>} />}
+      {!eligibility.eligible && <Alert type="warning" title="Tài khoản chưa thể ký số" message={<div>{eligibility.reason}<br />Vui lòng liên hệ Quản trị viên để kiểm tra ảnh chữ ký, chứng thư PFX và quyền ký.{!currentUser.signingEnabled && <SigningAccessRequest userId={currentUser.id}/>}</div>} />}
       {step === 1 && <section className="sign-upload-panel" aria-label="Chọn tài liệu cần ký">
         {eligibility.eligible && <div className="upload-readiness"><ShieldCheck size={20} />Ảnh chữ ký và chứng thư đã sẵn sàng · {currentUser.displayName}</div>}
         <PdfDropzone onFileSelected={handleFileSelected} />

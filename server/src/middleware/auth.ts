@@ -4,11 +4,13 @@ import { randomUUID } from 'node:crypto';
 import { db, getCurrentCertificateForUser } from '../db.js';
 import { JWT_SECRET } from '../config.js';
 import type { AuthClaims, UserEntity } from '../types.js';
+import { readIdleSession } from '../services/idleSession.js';
 
 export { JWT_SECRET };
 
 export interface AuthenticatedRequest extends Request<Record<string, string>> {
   user?: AuthClaims;
+  idleSessionKey?: string;
 }
 
 export function generateToken(user: UserEntity, mfaVerified = false): string {
@@ -73,6 +75,15 @@ function authenticate(req: AuthenticatedRequest, res: Response, next: NextFuncti
       return;
     }
 
+    const timing = claims as AuthClaims & {iat:number; exp:number};
+    const idle = readIdleSession(token, timing.iat * 1000, timing.exp * 1000);
+    if (!idle) {
+      res.status(401).json({code:'SESSION_IDLE_EXPIRED',error:'Phiên đăng nhập đã hết hạn sau 30 phút không hoạt động. Vui lòng đăng nhập lại.'});
+      return;
+    }
+    req.idleSessionKey = idle.key;
+    res.setHeader('X-Session-Id',idle.key);
+    res.setHeader('X-Session-Idle-Expires-At',String(idle.deadline));
     req.user = { ...claims, roles: JSON.parse(dbUser.roles || '[]') };
     next();
   } catch {

@@ -183,7 +183,7 @@ export function AdminNotificationSettingsPage() {
             onFormatChange={format => setEditorFormats(current => ({ ...current, [selectedTemplate]: format }))}
             onTextChange={textBody => setTemplates(current => current.map(template => template.templateId === selectedTemplate ? { ...template, textBody } : template))}
             onHtmlChange={htmlBody => setTemplates(current => current.map(template => template.templateId === selectedTemplate ? { ...template, htmlBody } : template))} />
-          <p style={{ margin: 0, color: 'var(--color-text-muted)', fontSize: 12 }}>Biến cho phép: {'{{signerName}}'}, {'{{fileName}}'}, {'{{signedAt}}'}, {'{{recipientName}}'}. HTML hoạt động chủ động như script và event handler sẽ bị từ chối.</p>
+          <p style={{ margin: 0, color: 'var(--color-text-muted)', fontSize: 12 }}>Biến cho phép: {'{{signerName}}'}, {'{{fileName}}'}, {'{{signedAt}}'}, {'{{recipientName}}'}, {'{{username}}'}, {'{{userEmail}}'}, {'{{department}}'}, {'{{requestedAt}}'}. HTML hoạt động chủ động như script và event handler sẽ bị từ chối.</p>
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button className="btn btn-secondary" type="submit" disabled={loading || savingTemplate}><Save size={16} aria-hidden="true" /> {savingTemplate ? 'Đang lưu…' : 'Lưu mẫu email'}</button>
           </div>

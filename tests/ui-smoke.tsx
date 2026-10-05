@@ -10,6 +10,8 @@ import { SignPage } from '../src/pages/SignPage';
 import { AdminUsersPage } from '../src/pages/AdminUsersPage';
 import { SigningLogPage } from '../src/pages/SigningLogPage';
 import { AdminNotificationSettingsPage } from '../src/pages/AdminNotificationSettingsPage';
+import { AccountSecurityPage } from '../src/pages/AccountSecurityPage';
+import { ForbiddenPage } from '../src/pages/ForbiddenPage';
 import { apiPortalService } from '../src/services/apiPortalService';
 import type { UserProfile, CertificateSummary, EmailTemplateRecord } from '../src/types/portal';
 import '../src/styles/tokens.css';
@@ -54,6 +56,18 @@ apiPortalService.setUserMfa = blocked;
 apiPortalService.resetUserMfa = blocked;
 apiPortalService.toggleSigningEnabled = blocked;
 apiPortalService.signPdfDocument = blocked;
+apiPortalService.getMfaStatus = async () => ({ required: false, enrolled: false, recoveryCodesRemaining: 0 });
+let accessSentAt:string|null=null;
+apiPortalService.getSigningAccessRequestStatus=async()=>({active:false,canRequest:!accessSentAt,pending:false,lastSentAt:accessSentAt,nextAllowedAt:accessSentAt?new Date(new Date(accessSentAt).getTime()+86400000).toISOString():null});
+apiPortalService.requestSigningAccess=async()=>{
+  if(new URLSearchParams(location.search).get('access')!=='success')return {...await apiPortalService.getSigningAccessRequestStatus(),sent:false,message:'Fixture: chưa cấu hình SMTP. Không gửi email thật.'};
+  accessSentAt=new Date().toISOString();
+  return {...await apiPortalService.getSigningAccessRequestStatus(),sent:true,message:'Đã gửi yêu cầu đến Admin.'};
+};
+apiPortalService.updateMyAvatar = async image => {
+  if (new URLSearchParams(location.search).get('avatar') !== 'success') return blocked();
+  if (!image.startsWith('data:image/png;base64,')) throw new Error('Invalid fixture avatar');
+};
 apiPortalService.getSigningLogs = async dates => [{ id: 'fixture-log', fileName: dates?.fromDate ? `Lọc từ ${dates.fromDate} đến ${dates.toDate || 'hiện tại'}.pdf` : 'Báo cáo kiểm thử.pdf', signerId: user.id, signerDisplayName: user.displayName, signerUsername: user.username, signedAt: '15:00:00 02/10/2026', status: 'SUCCESS' }];
 let fixtureTemplate: EmailTemplateRecord = { templateId: 'signSuccess', name: 'Ký thành công (kiểm thử)', subject: 'Đã ký {{fileName}}', textBody: 'Xin chào {{signerName}}', htmlBody: '<h2>Xin chào {{signerName}}</h2>', format: 'html', updatedAt: '2026-10-02' };
 apiPortalService.getNotificationSettings = async () => ({ policy: { recipients: [], events: { signSuccess: false, loginFailure: false, emailFailure: false, ldapFailure: false, mfaAdminReset: false }, loginFailureThreshold: 5, loginWindowMinutes: 15, cooldownMinutes: 30, autoAttachSignedPdf: false, deliveryAllowedDomains: [], updatedAt: null }, templates: [fixtureTemplate] });
@@ -73,6 +87,7 @@ function UiSmoke() {
   const [mode, setMode] = useState(fixtureParams.get('mode') || 'placement');
   const [placement, setPlacement] = useState({ pageIndex: 0, x: 730, y: 430, width: 144, height: 108, pageRotation: 0 as const });
   const [template, setTemplate] = useState<'O1' | 'O2' | 'O3'>('O1');
+  const [accountUser, setAccountUser] = useState(user);
   const profile = ['admin', 'logs', 'notifications'].includes(mode) ? admin : user;
   return <div className="portal-app portal-authenticated">
     <Header currentUser={profile} activeRoute={mode === 'admin' ? '/admin/users' : '/sign'} onNavigate={route => setMode(route === '/admin/users' ? 'admin' : 'upload')} onLogout={() => {}} />
@@ -85,8 +100,10 @@ function UiSmoke() {
       {mode === 'review' && <div className="sign-page"><SigningReview fileName="Bao_cao_kiem_thu.pdf" pdfFileBytes={bytes} placement={placement} user={user} cert={cert} template={template} onBack={() => setMode('placement')} onConfirmSign={() => setMode('result')} isSigning={false} /></div>}
       {mode === 'result' && <div className="sign-page"><SigningResult job={{ id: 'fixture', documentName: 'Bao_cao_kiem_thu.pdf', signerId: user.id, signerName: user.displayName, status: 'completed', createdAt: new Date().toISOString() }} signedPdfBlobUrl={null} downloadToken="fixture" onSendSignedPdf={async () => { throw new Error('Fixture: lỗi email giả lập — không gửi mail thật.'); }} onSignNewDoc={() => setMode('upload')} onGoToLogs={() => {}} /></div>}
       {mode === 'admin' && <AdminUsersPage currentUser={admin} />}
+      {mode === 'forbidden' && <ForbiddenPage currentUser={{...user,roles:[],signingEnabled:false}} onGoHome={()=>setMode('upload')}/>}
       {mode === 'logs' && <SigningLogPage currentUser={admin} />}
       {mode === 'notifications' && <AdminNotificationSettingsPage />}
+      {mode === 'security' && <AccountSecurityPage currentUser={accountUser} onUserUpdated={setAccountUser} />}
     </main>
     <footer className="portal-footer" style={{ borderTop: '1px solid var(--color-border)', backgroundColor: '#FFFFFF', padding: '16px 24px', textAlign: 'center', fontSize: '12px', color: 'var(--color-text-muted)', marginTop: 'auto' }}>
       <div>© 2026 <strong>Phú Hưng Assurance</strong> — Cổng ký số tài liệu nội bộ.</div>

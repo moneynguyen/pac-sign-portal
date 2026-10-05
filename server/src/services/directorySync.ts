@@ -81,8 +81,8 @@ export async function syncDirectoryUsers(factory?: LdapClientFactory): Promise<D
         db.prepare(`
           INSERT INTO users (id, username, displayName, email, department, passwordHash, roles, signingEnabled,
             isLocked, mustChangePassword, hasCroppedAvatar, avatarUrl, authSource, directoryConfigId, directoryId,
-            directoryUserDn, directoryEnabled, createdAt)
-          VALUES (?, ?, ?, ?, ?, '!LDAP_AUTH_ONLY!', '[]', 0, 0, 0, 0, NULL, 'ldap', ?, ?, ?, 1, ?)
+            directoryUserDn, directoryEnabled, createdAt, signatureImageReminderPending)
+          VALUES (?, ?, ?, ?, ?, '!LDAP_AUTH_ONLY!', '[]', 0, 0, 0, 0, NULL, 'ldap', ?, ?, ?, 1, ?, 1)
         `).run(id, profile.username.trim(), profile.displayName.trim(), profile.email.trim(), profile.department.trim(),
           DIRECTORY_CONFIG_ID, profile.directoryId, profile.directoryUserDn, new Date().toISOString());
         result.created += 1;

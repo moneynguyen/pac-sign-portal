@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import './styles/tokens.css';
 import './styles/portal.css';
 import type { UserProfile } from './types/portal';
@@ -16,12 +16,43 @@ import { ForbiddenPage } from './pages/ForbiddenPage';
 import { AdminDirectorySettingsPage } from './pages/AdminDirectorySettingsPage';
 import { AccountSecurityPage } from './pages/AccountSecurityPage';
 import { MfaEnrollmentPage } from './pages/MfaEnrollmentPage';
+import { Modal } from './components/common/Modal';
+import { startIdleSessionMonitor, SESSION_EXPIRED_EVENT } from './services/idleSession';
 
 export function App() {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [isRestoringSession, setIsRestoringSession] = useState(true);
-
+  const [imageReminderOpen, setImageReminderOpen] = useState(false);
+  const [sessionExpiredOpen, setSessionExpiredOpen] = useState(false);
   const [activeRoute, setActiveRoute] = useState<string>('/sign');
+  const sessionAccountId = currentUser?.id;
+  useEffect(() => {
+    if (!sessionAccountId) return;
+    let expired=false;
+    const expire=()=>{
+      if(expired)return;expired=true;
+      setImageReminderOpen(false);setCurrentUser(null);setActiveRoute('/login');
+      setSessionExpiredOpen(true);
+      void apiPortalService.logout();
+    };
+    const stop=startIdleSessionMonitor(()=>apiPortalService.recordSessionActivity(),expire);
+    window.addEventListener(SESSION_EXPIRED_EVENT,expire);
+    return ()=>{stop();window.removeEventListener(SESSION_EXPIRED_EVENT,expire);};
+  },[sessionAccountId]);
+  const reminderUserId = useRef<string | undefined>(undefined);
+  const reminderAccountId = currentUser?.id;
+  const reminderNeedsPassword = currentUser?.mustChangePassword;
+  const reminderNeedsMfa = currentUser?.mustEnrollMfa;
+  useEffect(() => {
+    reminderUserId.current = reminderAccountId;
+    if (!reminderAccountId || reminderNeedsPassword || reminderNeedsMfa) return;
+    const userId = reminderAccountId;
+    apiPortalService.consumeSignatureImageReminder().then(show => {
+      if (show && reminderUserId.current === userId) setImageReminderOpen(true);
+    }).catch(() => { /* A failed optional reminder never blocks login. */ });
+    return () => { reminderUserId.current = undefined; };
+  }, [reminderAccountId, reminderNeedsPassword, reminderNeedsMfa]);
+
   useEffect(() => {
     apiPortalService.getCurrentUser().then((user) => {
       setCurrentUser(user);
@@ -30,6 +61,7 @@ export function App() {
   }, []);
 
   const handleLoginSuccess = (user: UserProfile) => {
+    setSessionExpiredOpen(false);
     setCurrentUser(user);
     if (user.roles.includes('Signer')) {
       setActiveRoute('/sign');
@@ -39,6 +71,7 @@ export function App() {
   };
 
   const handleLogout = () => {
+    setImageReminderOpen(false);
     apiPortalService.logout();
     setCurrentUser(null);
     setActiveRoute('/login');
@@ -68,42 +101,42 @@ export function App() {
 
     switch (activeRoute) {
       case '/account/security':
-        return <AccountSecurityPage authSource={currentUser.authSource} />;
+        return <AccountSecurityPage authSource={currentUser.authSource} currentUser={currentUser} onUserUpdated={setCurrentUser} />;
 
       case '/sign':
-        if (!isSigner) return <ForbiddenPage onGoHome={() => setActiveRoute('/admin/users')} />;
+        if (!isSigner) return <ForbiddenPage currentUser={currentUser} onGoHome={() => setActiveRoute('/admin/users')} />;
         return <SignPage currentUser={currentUser} onGoToLogs={() => setActiveRoute('/signing-log')} />;
 
       case '/signing-log':
         return <SigningLogPage currentUser={currentUser} />;
 
       case '/admin/users':
-        if (!isAdmin) return <ForbiddenPage onGoHome={() => setActiveRoute('/sign')} />;
+        if (!isAdmin) return <ForbiddenPage currentUser={currentUser} onGoHome={() => setActiveRoute('/sign')} />;
         return <AdminUsersPage currentUser={currentUser} />;
 
       case '/admin/audit':
-        if (!isAdmin) return <ForbiddenPage onGoHome={() => setActiveRoute('/sign')} />;
+        if (!isAdmin) return <ForbiddenPage currentUser={currentUser} onGoHome={() => setActiveRoute('/sign')} />;
         return <AdminAuditPage />;
 
       case '/admin/mail':
-        if (!isAdmin) return <ForbiddenPage onGoHome={() => setActiveRoute('/sign')} />;
+        if (!isAdmin) return <ForbiddenPage currentUser={currentUser} onGoHome={() => setActiveRoute('/sign')} />;
         return <AdminMailSettingsPage />;
 
       case '/admin/directory':
-        if (!isAdmin) return <ForbiddenPage onGoHome={() => setActiveRoute('/sign')} />;
+        if (!isAdmin) return <ForbiddenPage currentUser={currentUser} onGoHome={() => setActiveRoute('/sign')} />;
         return <AdminDirectorySettingsPage />;
 
       case '/admin/notifications':
-        if (!isAdmin) return <ForbiddenPage onGoHome={() => setActiveRoute('/sign')} />;
+        if (!isAdmin) return <ForbiddenPage currentUser={currentUser} onGoHome={() => setActiveRoute('/sign')} />;
         return <AdminNotificationSettingsPage />;
 
       case '/403':
-        return <ForbiddenPage onGoHome={() => setActiveRoute(isSigner ? '/sign' : '/admin/users')} />;
+        return <ForbiddenPage currentUser={currentUser} onGoHome={() => setActiveRoute(isSigner ? '/sign' : '/admin/users')} />;
 
       default:
         if (isSigner) return <SignPage currentUser={currentUser} onGoToLogs={() => setActiveRoute('/signing-log')} />;
         if (isAdmin) return <AdminUsersPage currentUser={currentUser} />;
-        return <ForbiddenPage onGoHome={() => setActiveRoute('/login')} />;
+        return <ForbiddenPage currentUser={currentUser} onGoHome={() => setActiveRoute('/login')} />;
     }
   };
 
@@ -117,6 +150,13 @@ export function App() {
         onLogout={handleLogout}
       />
       <main className="portal-main" id="main-content">{renderContent()}</main>
+      <Modal isOpen={sessionExpiredOpen} onClose={()=>setSessionExpiredOpen(false)} title="Phiên đăng nhập đã hết hạn">
+        <p>Phiên đăng nhập đã hết hạn do không hoạt động trong 30 phút hoặc đã đạt thời gian tối đa. Vui lòng đăng nhập lại.</p>
+      </Modal>
+      <Modal isOpen={imageReminderOpen && Boolean(currentUser) && !currentUser?.mustChangePassword && !currentUser?.mustEnrollMfa} onClose={() => setImageReminderOpen(false)} title="Cập nhật ảnh chữ ký">
+        <p>Vui lòng vào phần Bảo mật tài khoản để cập nhật lại ảnh chữ ký.</p>
+        <button type="button" className="btn btn-primary" style={{marginTop:16}} onClick={() => {setImageReminderOpen(false); setActiveRoute('/account/security');}}>Đến Bảo mật tài khoản</button>
+      </Modal>
 
       <footer
         className="portal-footer"

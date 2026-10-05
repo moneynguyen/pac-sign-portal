@@ -10,7 +10,7 @@
     "test:e2e": "tsx testSigningE2E.ts",
     "test:backup": "tsx testBackupRestore.ts",
     "test:legacy-sample": "tsx testBackend.ts",
-    "test": "tsx testSecurity.ts && tsx testCertificateMigration.ts && tsx testSigningE2E.ts && tsx testProductionConfig.ts && tsx testBackupRestore.ts && tsx testIdentityMigration.ts && tsx testLdapDirectory.ts && tsx testLdapSync.ts && tsx testMfa.ts && tsx testAuthFlows.ts && tsx testAdminDirectoryRoutes.ts && tsx testAccountPolicies.ts && tsx testMailConfig.ts && tsx testEmailTemplates.ts && tsx testNotificationPolicy.ts && tsx testSignedDocumentDelivery.ts && tsx testSessionSecurity.ts"
+    "test": "tsx testSecurity.ts && tsx testCertificateMigration.ts && tsx testSigningE2E.ts && tsx testProductionConfig.ts && tsx testBackupRestore.ts && tsx testIdentityMigration.ts && tsx testLdapDirectory.ts && tsx testLdapSync.ts && tsx testMfa.ts && tsx testAuthFlows.ts && tsx testAdminDirectoryRoutes.ts && tsx testAccountPolicies.ts && tsx testMailConfig.ts && tsx testEmailTemplates.ts && tsx testNotificationPolicy.ts && tsx testSignedDocumentDelivery.ts && tsx testSessionSecurity.ts && tsx testSigningAccessRequest.ts && tsx testIdleSession.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

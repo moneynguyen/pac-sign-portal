@@ -5,6 +5,11 @@ import { createServer } from 'vite';
 
 const vite = await createServer({ server: { middlewareMode: true } });
 try {
+  const {ForbiddenPage}=await vite.ssrLoadModule('/src/pages/ForbiddenPage.tsx');
+  const forbidden=renderToStaticMarkup(React.createElement(ForbiddenPage,{currentUser:{id:'new',roles:[],signingEnabled:false},onGoHome(){}}));
+  assert.ok(forbidden.includes('xin cấp quyền ký') && !forbidden.includes('Quay lại trang chính'),'Unprovisioned users see a signing request instead of the dead-end home button');
+  const permitted=renderToStaticMarkup(React.createElement(ForbiddenPage,{currentUser:{id:'signer',roles:['Signer'],signingEnabled:true},onGoHome(){}}));
+  assert.ok(permitted.includes('Quay lại trang chính') && !permitted.includes('xin cấp quyền ký'),'Signing-enabled users cannot request admin privileges');
   const { Header } = await vite.ssrLoadModule('/src/components/common/Header.tsx');
   const adminUsers = await vite.ssrLoadModule('/src/pages/AdminUsersPage.tsx');
   const notifications = await vite.ssrLoadModule('/src/components/admin/EmailBodyEditor.tsx');

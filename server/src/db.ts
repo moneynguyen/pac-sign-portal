@@ -29,6 +29,19 @@ db.pragma('journal_mode = WAL');
 
 // Initialize Database Schemas
 db.exec(`
+  CREATE TABLE IF NOT EXISTS idle_sessions (
+    sessionKey TEXT PRIMARY KEY,
+    lastActivityAt INTEGER NOT NULL,
+    expiresAt INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idle_sessions_expiry ON idle_sessions(expiresAt);
+  CREATE TABLE IF NOT EXISTS signing_access_requests (
+    userId TEXT PRIMARY KEY,
+    lastSentAt INTEGER,
+    leaseUntil INTEGER NOT NULL DEFAULT 0,
+    leaseToken TEXT,
+    retryAfter INTEGER NOT NULL DEFAULT 0
+  );
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
     username TEXT UNIQUE NOT NULL,
@@ -190,6 +203,7 @@ db.exec(`
 
 const userColumns = db.pragma('table_info(users)') as Array<{ name: string }>;
 const userMigrations: Array<[string, string]> = [
+  ['signatureImageReminderPending', 'ALTER TABLE users ADD COLUMN signatureImageReminderPending INTEGER NOT NULL DEFAULT 0'],
   ['sessionVersion', 'ALTER TABLE users ADD COLUMN sessionVersion INTEGER NOT NULL DEFAULT 0'],
   ['authSource', "ALTER TABLE users ADD COLUMN authSource TEXT NOT NULL DEFAULT 'local'"],
   ['directoryConfigId', 'ALTER TABLE users ADD COLUMN directoryConfigId TEXT'],

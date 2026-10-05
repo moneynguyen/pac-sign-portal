@@ -50,6 +50,7 @@ test('sync creates unique immutable identities but never assigns app roles or si
     assert.equal(user.avatarUrl, null);
     assert.equal(user.hasCroppedAvatar, 0);
     assert.equal(user.mfaEnabled, 0);
+    assert.equal(user.signatureImageReminderPending, 1);
     assert.equal(user.passwordHash, '!LDAP_AUTH_ONLY!');
   }
 });
@@ -58,6 +59,7 @@ test('sync is idempotent, updates directory profile only, and preserves admin-ma
   const repeated = await sync.syncDirectoryUsers(directoryFactory(firstDirectorySnapshot));
   assert.equal(repeated.unchanged, 2);
   const alice = db.prepare("SELECT id FROM users WHERE username = 'alice'").get() as { id: string };
+  db.prepare('UPDATE users SET signatureImageReminderPending=0 WHERE id=?').run(alice.id);
   db.prepare("UPDATE users SET roles=?, isLocked=1, signingEnabled=1, avatarUrl=?, hasCroppedAvatar=1 WHERE id=?")
     .run('["Admin","Signer"]', 'data:image/png;base64,signature', alice.id);
   const changed = [
@@ -73,6 +75,7 @@ test('sync is idempotent, updates directory profile only, and preserves admin-ma
   assert.equal(updatedAlice.isLocked, 1);
   assert.equal(updatedAlice.signingEnabled, 1);
   assert.equal(updatedAlice.avatarUrl, 'data:image/png;base64,signature');
+  assert.equal(updatedAlice.signatureImageReminderPending, 0, 'AD sync does not replay an already viewed reminder');
 });
 
 test('local username collisions are reported and missing LDAP accounts are disabled, not deleted', async () => {

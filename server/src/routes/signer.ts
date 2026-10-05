@@ -6,12 +6,24 @@ import { requireAuth, requireSigner, type AuthenticatedRequest } from '../middle
 import { runSigningWorker, SigningWorkerError, type SignatureTemplate } from '../services/signingWorkerClient.js';
 import { placementToPdfRect } from '../services/pdfPlacement.js';
 import { decodeUploadFileName } from '../services/uploadFileName.js';
+import { validateSignatureAvatar } from '../services/signatureAvatar.js';
+import { getSigningAccessRequestStatus, requestSigningAccess } from '../services/signingAccessRequest.js';
 import { dispatchNotification } from '../services/notificationService.js';
 import { deliverSignedPdf } from '../services/signedDocumentDelivery.js';
 import { decryptSecret } from '../services/secretStore.js';
 import type { UserEntity, SigningLogEntity } from '../types.js';
 
 export const signerRouter = Router();
+signerRouter.get('/access-request', requireAuth, (req: AuthenticatedRequest, res) => {
+  try { res.json(getSigningAccessRequestStatus(req.user!.userId)); }
+  catch { res.status(403).json({error:'Vui lòng hoàn tất đăng nhập và đổi mật khẩu trước khi gửi yêu cầu.'}); }
+});
+signerRouter.post('/access-request', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const {httpStatus, ...result} = await requestSigningAccess(req.user!.userId);
+    res.status(httpStatus).json(result);
+  } catch { res.status(400).json({error:'Không thể xử lý yêu cầu cấp quyền ký.'}); }
+});
 const upload = multer({ limits: { fileSize: 20 * 1024 * 1024 } });
 const configuredDownloadTtl = Number(process.env.DOWNLOAD_TTL_MS);
 const DOWNLOAD_TTL_MS = Number.isFinite(configuredDownloadTtl) && configuredDownloadTtl > 0
@@ -28,6 +40,28 @@ interface TempDownloadItem {
   expiresAt: number;
 }
 const tempDownloadCache = new Map<string, TempDownloadItem>();
+
+// Only replace an existing admin-provisioned image; ownership comes from the session.
+signerRouter.post('/avatar', requireSigner, async (req: AuthenticatedRequest, res) => {
+  const user = db.prepare('SELECT * FROM users WHERE id=?').get(req.user!.userId) as UserEntity;
+  if (!user.hasCroppedAvatar || !user.avatarUrl) {
+    res.status(403).json({ error: 'Admin phải thiết lập ảnh chữ ký ban đầu trước khi bạn tự cập nhật.' });
+    return;
+  }
+  try {
+    const avatar = await validateSignatureAvatar(req.body?.avatarBase64);
+    // Re-check permission after async image validation; never re-enable signing.
+    const save = db.transaction(() => {
+      const result = db.prepare(`UPDATE users SET avatarUrl=? WHERE id=? AND isLocked=0 AND signingEnabled=1 AND hasCroppedAvatar=1 AND mustChangePassword=0 AND directoryEnabled=1 AND EXISTS (SELECT 1 FROM json_each(users.roles) WHERE value='Signer')`).run(avatar,user.id);
+      if (result.changes !== 1) throw new Error('Quyền cập nhật ảnh đã bị thu hồi.');
+      logAudit(req.user!.username, 'SELF_UPDATE_AVATAR', user.username, 'Người dùng tự cập nhật ảnh chữ ký; áp dụng cho các lần ký tiếp theo.');
+    });
+    save();
+    res.json({ message: 'Đã cập nhật ảnh chữ ký. Quyền ký và chứng thư không thay đổi.' });
+  } catch {
+    res.status(400).json({ error: 'Không thể lưu ảnh. Hãy dùng ảnh PNG 4:3 tối đa 2 MB và kiểm tra quyền ký.' });
+  }
+});
 
 signerRouter.get('/certificate', requireAuth, (req: AuthenticatedRequest, res) => {
   const cert = getCurrentCertificateForUser(req.user!.userId);

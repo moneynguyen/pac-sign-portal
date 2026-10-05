@@ -8,6 +8,10 @@ export interface EmailTemplateSource {
 }
 
 export interface EmailTemplateVariables {
+  username?: string;
+  userEmail?: string;
+  department?: string;
+  requestedAt?: string;
   signerName?: string;
   fileName?: string;
   signedAt?: string;
@@ -16,13 +20,19 @@ export interface EmailTemplateVariables {
 
 export interface RenderedEmailTemplate extends EmailTemplateSource {}
 
-const ALLOWED_VARIABLES = new Set(['signerName', 'fileName', 'signedAt', 'recipientName']);
+const ALLOWED_VARIABLES = new Set(['signerName', 'fileName', 'signedAt', 'recipientName', 'username', 'userEmail', 'department', 'requestedAt']);
 const templateColumns = db.pragma('table_info(email_templates)') as Array<{ name: string }>;
 if (!templateColumns.some(column => column.name === 'format')) {
   db.exec("ALTER TABLE email_templates ADD COLUMN format TEXT NOT NULL DEFAULT 'html' CHECK (format IN ('text','html'))");
 }
 const TOKEN_PATTERN = /{{\s*([^{}]+?)\s*}}/g;
 const defaultTemplates = [
+  {
+    templateId: 'signingAccessRequest', name: 'Yêu cầu cấp quyền ký',
+    subject: '[Phú Hưng E-Sign] Yêu cầu cấp quyền ký: {{username}}',
+    textBody: 'Kính gửi Quản trị viên,\n\n{{signerName}} đề nghị được cấp quyền ký tài liệu.\nTài khoản: {{username}}\nEmail: {{userEmail}}\nPhòng ban: {{department}}\nThời gian yêu cầu: {{requestedAt}}\n\nVui lòng kiểm tra ảnh chữ ký, chứng thư PFX, vai trò Người ký và bật quyền ký trong trang quản lý Người dùng. Yêu cầu này không tự động cấp quyền.',
+    htmlBody: '<p>Kính gửi Quản trị viên,</p><p><strong>{{signerName}}</strong> đề nghị được cấp quyền ký tài liệu.</p><p>Tài khoản: {{username}}<br>Email: {{userEmail}}<br>Phòng ban: {{department}}<br>Thời gian yêu cầu: {{requestedAt}}</p><p>Vui lòng kiểm tra ảnh chữ ký, chứng thư PFX, vai trò Người ký và bật quyền ký trong trang quản lý Người dùng. Yêu cầu này không tự động cấp quyền.</p>',
+  },
   {
     templateId: 'signSuccess', name: 'Thông báo ký thành công',
     subject: '[PAC Sign] {{fileName}} đã được ký',
@@ -139,6 +149,7 @@ export function saveEmailTemplate(templateId: string, source: EmailTemplateSourc
   renderTemplate(source, {
     signerName: 'Nguyen Van A', fileName: 'document.pdf',
     signedAt: '01/10/2026 12:00', recipientName: 'Nguoi nhan',
+    username: 'nguyenvana', userEmail: 'user@example.test', department: 'IT', requestedAt: '01/10/2026 12:00',
   });
   db.prepare(`UPDATE email_templates SET subject = ?, textBody = ?, htmlBody = ?, updatedAt = ?, format = ? WHERE templateId = ?`)
     .run(source.subject, source.text, source.html, new Date().toISOString(), format, templateId);

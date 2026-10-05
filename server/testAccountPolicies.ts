@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import express from 'express';
 import { generateSync } from 'otplib';
+import forge from 'node-forge';
 
 const testDbPath = path.join(process.cwd(), 'data', `test-account-policies-${process.pid}.sqlite`);
 process.env.DB_PATH = testDbPath;
@@ -146,11 +147,12 @@ test('permanent deletion removes signing and MFA material, revokes old session, 
   db.prepare('INSERT INTO mfa_challenges VALUES (?,?,?,0,?)').run('delete-challenge', user.id, Date.now()+1000, Date.now());
   db.prepare('INSERT INTO mfa_enrollments VALUES (?,?,?,?)').run(user.id, 'encrypted-fixture', Date.now()+1000, Date.now());
   db.prepare('INSERT INTO mfa_recovery_codes (userId,codeHash,createdAt) VALUES (?,?,?)').run(user.id, 'fixture-hash', new Date().toISOString());
+  db.prepare('INSERT INTO signing_access_requests (userId,lastSentAt) VALUES (?,?)').run(user.id,Date.now());
   db.prepare(`INSERT INTO signing_logs VALUES ('delete-history','original.pdf',?,'delete-material','Deleted Signer','01',?,'SUCCESS')`).run(user.id, new Date().toISOString());
   const removed = await request(`/admin/users/${user.id}`, { confirmUsername: 'delete-material' }, adminHeaders, 'DELETE');
   assert.equal(removed.status, 200, await removed.clone().text());
   assert.equal(db.prepare('SELECT id FROM users WHERE id=?').get(user.id), undefined);
-  for (const table of ['certificates', 'mfa_challenges', 'mfa_enrollments', 'mfa_recovery_codes']) {
+  for (const table of ['certificates', 'mfa_challenges', 'mfa_enrollments', 'mfa_recovery_codes', 'signing_access_requests']) {
     assert.equal((db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE userId=?`).get(user.id) as any).count, 0);
   }
   assert.ok(db.prepare("SELECT id FROM signing_logs WHERE id='delete-history'").get());
@@ -227,6 +229,86 @@ test('log date filters use inclusive Vietnam dates before limit, reject invalid 
   assert.deepEqual((await own.json() as any[]).map(l=>l.id).sort(), ['date-end','date-start']);
   for (const query of ['fromDate=2026-02-30','fromDate=2026-10-02&toDate=2026-10-01','toDate=invalid'])
     assert.equal((await request(`/signer/signing-logs?${query}`, undefined, adminHeaders, 'GET')).status,400);
+});
+
+test('self avatar replacement requires completed admin setup, changes only owner and keeps signing permission', async () => {
+  const user = await create('self-avatar');
+  const other = await create('other-avatar');
+  db.prepare('UPDATE users SET mustChangePassword=0 WHERE id=?').run(user.id);
+  const entity = db.prepare('SELECT * FROM users WHERE id=?').get(user.id) as any;
+  const headers = { Authorization: `Bearer ${generateToken(entity)}`, 'Content-Type': 'application/json' };
+  const avatar = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAYAAAC09K7GAAAADElEQVR4nGNgIBkAAAAzAAGHXpxVAAAAAElFTkSuQmCC';
+  assert.equal((await request('/signer/avatar', { avatarBase64: avatar }, headers)).status, 403);
+  const keys = forge.pki.rsa.generateKeyPair(2048);
+  const cert = forge.pki.createCertificate();
+  cert.publicKey=keys.publicKey; cert.serialNumber='02';
+  cert.validity.notBefore=new Date(Date.now()-60000); cert.validity.notAfter=new Date(Date.now()+86400000);
+  cert.setSubject([{name:'commonName',value:'self-avatar'}]); cert.setIssuer(cert.subject.attributes);
+  cert.sign(keys.privateKey,forge.md.sha256.create());
+  const pfx=Buffer.from(forge.asn1.toDer(forge.pkcs12.toPkcs12Asn1(keys.privateKey,cert,'test12345')).getBytes(),'binary');
+  const form=new FormData(); form.append('pfxFile',new Blob([pfx]),'test.pfx'); form.append('password','test12345');
+  assert.equal((await fetch(`${base}/admin/users/${user.id}/certificate`,{method:'POST',headers:{Authorization:adminHeaders.Authorization},body:form})).status,200);
+  db.prepare('UPDATE users SET signingEnabled=1 WHERE id=?').run(user.id);
+  assert.equal((await request('/signer/avatar', { avatarBase64: avatar }, headers)).status,403);
+  assert.equal((await request(`/admin/users/${user.id}/avatar`,{avatarBase64:avatar})).status,200);
+  const beforeCert=db.prepare('SELECT * FROM certificates WHERE userId=?').get(user.id);
+  assert.equal((await request('/signer/avatar',{avatarBase64:'invalid'},headers)).status,400);
+  const replacement = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAYAAAC09K7GAAAAFUlEQVR4nGNkYPj/nwEJMCFzsAoAAF9tAgT9rRKIAAAAAElFTkSuQmCC';
+  assert.equal((await request('/signer/avatar',{avatarBase64:replacement,userId:other.id},headers)).status,200);
+  const saved=db.prepare('SELECT avatarUrl,signingEnabled FROM users WHERE id=?').get(user.id) as any;
+  assert.equal(saved.avatarUrl,replacement); assert.equal(saved.signingEnabled,1);
+  assert.equal((db.prepare('SELECT avatarUrl FROM users WHERE id=?').get(other.id) as any).avatarUrl,null);
+  assert.deepEqual(db.prepare('SELECT * FROM certificates WHERE userId=?').get(user.id),beforeCert);
+  assert.ok(db.prepare("SELECT 1 FROM audit_logs WHERE action='SELF_UPDATE_AVATAR' AND actorUsername='self-avatar'").get());
+  db.prepare('UPDATE users SET signingEnabled=0 WHERE id=?').run(user.id);
+  assert.equal((await request('/signer/avatar',{avatarBase64:avatar},headers)).status,403);
+  assert.equal((db.prepare('SELECT signingEnabled FROM users WHERE id=?').get(user.id) as any).signingEnabled,0);
+});
+
+test('self image validator rejects oversized PNG dimensions before decoding pixels', async () => {
+  const { validateSignatureAvatar } = await import('./src/services/signatureAvatar.js');
+  const header=Buffer.alloc(33);
+  Buffer.from('89504e470d0a1a0a','hex').copy(header);
+  header.writeUInt32BE(13,8); header.write('IHDR',12); header.writeUInt32BE(40000,16); header.writeUInt32BE(30000,20);
+  await assert.rejects(validateSignatureAvatar(`data:image/png;base64,${header.toString('base64')}`), /Kích thước ảnh/);
+});
+
+test('signature image reminder is only for new users after completed login and consumed once', async () => {
+  const user=await create('new-image-reminder');
+  const headers={Authorization:`Bearer ${generateToken(db.prepare('SELECT * FROM users WHERE id=?').get(user.id) as any)}`,'Content-Type':'application/json'};
+  assert.equal((await request('/auth/signature-image-reminder',{},headers)).status,403);
+  db.prepare('UPDATE users SET mustChangePassword=0 WHERE id=?').run(user.id);
+  const response=await request('/auth/signature-image-reminder',{},headers);
+  assert.equal(response.status,200);
+  assert.equal((await response.json() as any).show,true);
+  assert.equal((await (await request('/auth/signature-image-reminder',{},headers)).json() as any).show,false);
+  assert.equal((await (await request('/auth/signature-image-reminder',{},adminHeaders)).json() as any).show,false);
+  db.prepare('UPDATE users SET mustChangePassword=1 WHERE id=?').run(user.id);
+  db.prepare('UPDATE users SET mustChangePassword=0 WHERE id=?').run(user.id);
+  assert.equal((await (await request('/auth/signature-image-reminder',{},headers)).json() as any).show,false,'Password reset does not replay the reminder');
+  const mfaUser=await create('reminder-mfa');
+  db.prepare('UPDATE users SET mustChangePassword=0,mfaRequired=1 WHERE id=?').run(mfaUser.id);
+  const mfaEntity=db.prepare('SELECT * FROM users WHERE id=?').get(mfaUser.id) as any;
+  const setupHeaders={...headers,Authorization:`Bearer ${generateToken(mfaEntity)}`};
+  assert.equal((await request('/auth/signature-image-reminder',{},setupHeaders)).status,403);
+  assert.equal((db.prepare('SELECT signatureImageReminderPending FROM users WHERE id=?').get(mfaUser.id) as any).signatureImageReminderPending,1);
+  db.prepare('UPDATE users SET mfaEnabled=1 WHERE id=?').run(mfaUser.id);
+  const verifiedHeaders={...headers,Authorization:`Bearer ${generateToken(mfaEntity,true)}`};
+  assert.equal((await (await request('/auth/signature-image-reminder',{},verifiedHeaders)).json() as any).show,true);
+});
+
+test('signing access request is authenticated and SMTP failure never starts the 24-hour cooldown', async () => {
+  const user=await create('access-request-user');
+  db.prepare('UPDATE users SET mustChangePassword=0 WHERE id=?').run(user.id);
+  const headers={Authorization:`Bearer ${generateToken(db.prepare('SELECT * FROM users WHERE id=?').get(user.id) as any)}`,'Content-Type':'application/json'};
+  assert.equal((await request('/signer/access-request',undefined,headers,'GET')).status,200);
+  assert.equal((await request('/signer/access-request',{} ,{'Content-Type':'application/json'})).status,401);
+  const failed=await request('/signer/access-request',{},headers);
+  assert.equal(failed.status,503);
+  assert.equal((await failed.json() as any).sent,false);
+  const status=await (await request('/signer/access-request',undefined,headers,'GET')).json() as any;
+  assert.equal(status.lastSentAt,null);
+  assert.equal((db.prepare('SELECT signingEnabled FROM users WHERE id=?').get(user.id) as any).signingEnabled,0);
 });
 
 test.after(async () => {
